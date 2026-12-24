@@ -5,7 +5,7 @@ use crate::{
 };
 use rune::{Align, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text_input};
 
-fn action(name: &str, glyph: &'static Icon, compact: bool, filled: bool) -> El {
+pub fn action(name: &str, glyph: &'static Icon, compact: bool, filled: bool) -> El {
     let b = if filled {
         primary()
     } else {
@@ -44,7 +44,7 @@ fn toolbar(s: &State, width: f32) -> El {
                 .on_press(|s: &mut State| s.edit(Editor::Group)),
         )
         .child(
-            action("Local Terminal", &TERMINAL, compact, false)
+            action("Terminal", &TERMINAL, compact, false)
                 .on_press(|s: &mut State| s.terminal("Local".into())),
         )
         .child(space())
@@ -68,7 +68,7 @@ fn toolbar(s: &State, width: f32) -> El {
         )
 }
 
-fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
+pub fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
     let gap = 12.;
     let cell = (width - gap * (columns - 1) as f32) / columns as f32;
     let mut grid = col().gap(gap);
@@ -83,7 +83,14 @@ fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
     grid.child(line)
 }
 
-fn card(name: &str) -> El {
+pub fn tile(glyph: &'static Icon, tint: u32) -> El {
+    el().size(36., 36.)
+        .center()
+        .radius(10.)
+        .fill(color(tint))
+        .child(icon(glyph, 20.).color(color(WHITE)))
+}
+pub fn card(name: &str) -> El {
     let edge = |y, color| rune::Shadow {
         x: 0.,
         y,
@@ -95,16 +102,17 @@ fn card(name: &str) -> El {
     row()
         .items_center()
         .gap(12.)
-        .px(16.)
-        .radius(16.)
-        .fill(color(PANEL))
+        .px(12.)
+        .h(56.)
+        .radius(12.)
+        .fill(color(WELL))
         .box_shadows_slice(&[
             edge(1., color(WHITE).alpha(0.05)),
             edge(-1., color(0).alpha(0.2)),
         ])
-        .border(1., color(BORDER))
+        .border(1., color(GRAPHITE))
         .hover_border(color(IRON))
-        .hover_fill(color(WELL))
+        .hover_fill(color(GRAPHITE))
         .role("button")
         .label(name.to_owned())
         .focusable(true)
@@ -112,11 +120,11 @@ fn card(name: &str) -> El {
 
 fn host_card(s: &State, i: usize) -> El {
     let host = &s.hosts[i];
-    let glyph = match host.os {
-        "Ubuntu" => &UBUNTU,
-        "Debian" => &DEBIAN,
-        "macOS" => &MAC,
-        _ => &HOST,
+    let (glyph, tint) = match host.os {
+        "Ubuntu" => (&UBUNTU, 0xc95120),
+        "Debian" => (&DEBIAN, 0xb52451),
+        "macOS" => (&MAC, 0x434554),
+        _ => (&HOST, 0x214569),
     };
     let active = s.sessions.contains(&host.name);
     let detail = match (host.user.is_empty(), host.address.is_empty()) {
@@ -131,16 +139,8 @@ fn host_card(s: &State, i: usize) -> El {
     };
     card(&host.name)
         .key(format!("host-{i}"))
-        .h(if s.list { 48. } else { 88. })
-        .radius(if s.list { 8. } else { 16. })
-        .child(
-            el().size(36., 36.)
-                .center()
-                .radius(18.)
-                .fill(color(GRAPHITE))
-                .child(icon(glyph, 21.).color(color(MIST)))
-                .help(host.os),
-        )
+        .border(1.,color(if matches!(s.draft.as_ref().map(|d|&d.editor),Some(Editor::Host(Some(index))) if *index==i){0x4ade80}else{GRAPHITE}))
+        .child(tile(glyph,tint).help(host.os))
         .child(
             details
                 .min_w(0.)
@@ -152,7 +152,7 @@ fn host_card(s: &State, i: usize) -> El {
                         .min_w(0.)
                         .shrink()
                         .child(label(&host.name).min_w(0.).shrink())
-                        .child(dot(active)),
+                        .children(active.then(||dot(true))),
                 )
                 .child(
                     meta(&detail)
@@ -164,14 +164,7 @@ fn host_card(s: &State, i: usize) -> El {
         .child(
             button("Edit host", &EDIT).on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
         )
-        .on_press(move |s: &mut State| {
-            let name = &s.hosts[i].name;
-            if let Some(index) = s.sessions.iter().position(|v| v == name) {
-                s.switch(crate::app::Tab::Terminal(index))
-            } else {
-                s.terminal(name.clone())
-            }
-        })
+        .on_press(move |s: &mut State|s.preview(s.hosts[i].name.clone()))
 }
 
 fn results(s: &State, width: f32) -> El {
@@ -202,10 +195,18 @@ fn results(s: &State, width: f32) -> El {
                 card(name)
                     .key(format!("group-{i}"))
                     .h(56.)
-                    .radius(if s.list { 8. } else { 16. })
-                    .child(icon(&FOLDER, 19.).color(color(SILVER)))
-                    .child(label(name).min_w(0.).grow(1.))
-                    .child(badge(&count.to_string()))
+                    .child(tile(&GRID, 0x214569))
+                    .child(
+                        col()
+                            .min_w(0.)
+                            .grow(1.)
+                            .gap(3.)
+                            .child(label(name))
+                            .child(meta(&format!(
+                                "{count} {}",
+                                if count == 1 { "Host" } else { "Hosts" }
+                            ))),
+                    )
                     .on_press(move |s: &mut State| {
                         s.group = Some(i);
                         s.query = TextEdit::new("")
@@ -216,7 +217,7 @@ fn results(s: &State, width: f32) -> El {
             body = body
                 .child(title("Groups").key("groups-heading"))
                 .child(grid(groups, columns, width).key("group-grid"))
-                .child(el().key("group-space").h(4.));
+                .child(el().key("group-space").h(10.));
         }
     }
     let cards: Vec<_> = s
@@ -233,7 +234,6 @@ fn results(s: &State, width: f32) -> El {
             .items_center()
             .gap(8.)
             .child(title(heading))
-            .child(badge(&cards.len().to_string()))
             .children(s.group.map(|_| {
                 button("Show all hosts", &CLOSE).on_press(|s: &mut State| s.group = None)
             })),
@@ -262,14 +262,14 @@ fn field(name: &'static str, get: fn(&mut Draft) -> &mut TextEdit, value: &TextE
     )
 }
 
-fn drawer(d: &Draft) -> El {
+fn drawer(s: &State, d: &Draft) -> El {
     let heading = match d.editor {
         Editor::Group => "New Group",
         Editor::Host(None) => "New Host",
-        Editor::Host(Some(_)) => "Edit Host",
+        Editor::Host(Some(_)) => "Host Details",
     };
     let mut panel = col()
-        .w(286.)
+        .w(304.)
         .h_full()
         .px(16.)
         .py(16.)
@@ -282,26 +282,108 @@ fn drawer(d: &Draft) -> El {
                 .child(title(heading))
                 .child(space())
                 .child(button("Cancel", &CLOSE).on_press(|s: &mut State| s.draft = None)),
-        )
-        .child(field("Name", |d| &mut d.name, &d.name));
+        );
+    let section = || col().px(12.).py(12.).gap(10.).radius(12.).fill(color(WELL));
+    let mut fields = col()
+        .key("details-fields")
+        .grow(1.)
+        .min_h(0.)
+        .gap(12.)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    let name = field("Name", |d| &mut d.name, &d.name);
     if matches!(d.editor, Editor::Host(_)) {
-        panel = panel
-            .child(field("Address", |d| &mut d.address, &d.address))
-            .child(field("Username", |d| &mut d.user, &d.user));
+        fields = fields
+            .child(
+                section().child(
+                    row()
+                        .gap(10.)
+                        .items_center()
+                        .child(icon(&VAULT, 16.).color(color(MIST)))
+                        .child(label("Local Vault"))
+                        .child(space())
+                        .child(badge("Preview")),
+                ),
+            )
+            .child(section().child(field("Address", |d| &mut d.address, &d.address)))
+            .child(
+                section()
+                    .child(title("General"))
+                    .child(name)
+                    .child(
+                        row()
+                            .role("button")
+                            .label("Change group")
+                            .focusable(true)
+                            .h(32.)
+                            .items_center()
+                            .gap(8.)
+                            .px(10.)
+                            .radius(8.)
+                            .border(1., color(BORDER))
+                            .hover_fill(color(GRAPHITE))
+                            .child(icon(&GRID, 14.).color(color(SILVER)))
+                            .child(
+                                label(d.group.map_or("No group", |i| &s.groups[i]))
+                                    .grow(1.)
+                                    .min_w(0.),
+                            )
+                            .child(icon(&DOWN, 14.).color(color(SILVER)))
+                            .on_press(|s: &mut State| {
+                                if let Some(d) = &mut s.draft {
+                                    d.group = Some(d.group.map_or(0, |i| i + 1))
+                                        .filter(|&i| i < s.groups.len())
+                                }
+                            }),
+                    )
+                    .child(field("Tags", |d| &mut d.tags, &d.tags)),
+            )
+            .child(
+                section()
+                    .child(field("SSH port", |d| &mut d.port, &d.port))
+                    .children(
+                        (!matches!(d.port.text.parse::<u16>(), Ok(1..)))
+                            .then(|| meta("Enter a port from 1 to 65535.")),
+                    )
+                    .child(title("Credentials"))
+                    .child(field("Username", |d| &mut d.user, &d.user))
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(8.)
+                            .child(icon(&LOCK, 14.).color(color(SILVER)))
+                            .child(meta("Passwords disabled in preview")),
+                    ),
+            );
+    } else {
+        fields = fields.child(name)
     }
-    panel
-        .child(space())
-        .child(meta("Changes last for this preview only."))
-        .child(
-            primary()
-                .label("Save")
-                .child(label("Save").color(color(IRON)))
-                .on_press(State::save),
-        )
+    panel = panel.child(fields);
+    panel.child(
+        row()
+            .gap(8.)
+            .child(
+                primary()
+                    .grow(1.)
+                    .label("Save")
+                    .child(label("Save").color(color(IRON)))
+                    .on_press(State::save),
+            )
+            .children(matches!(d.editor, Editor::Host(_)).then(|| {
+                action("Connect", &TERMINAL, false, false).on_press(|s: &mut State| {
+                    let name = s.draft.as_ref().unwrap().name.text.trim().to_owned();
+                    s.save();
+                    if s.draft.is_none() {
+                        s.preview(name)
+                    }
+                })
+            })),
+    )
 }
 
 pub fn dashboard(s: &State, available: f32) -> El {
-    let width = available - 48. - if s.draft.is_some() { 286. } else { 0. };
+    let width = available - 48. - if s.draft.is_some() { 304. } else { 0. };
     let search = row()
         .h(40.)
         .px(12.)
@@ -321,10 +403,29 @@ pub fn dashboard(s: &State, available: f32) -> El {
                 .min_w(0.)
                 .grow(1.)
                 .color(color(WHITE))
-                .placeholder("Search or quick connect…", color(SILVER))
+                .placeholder("Find a host or ssh user@hostname…", color(SILVER))
                 .on_edit(|s: &mut State| &mut s.query),
         )
-        .child(badge("⌘F"));
+        .child(
+            row()
+                .h(26.)
+                .px(10.)
+                .center()
+                .role("button")
+                .label("Connect")
+                .focusable(true)
+                .radius(7.)
+                .fill(color(GRAPHITE))
+                .hover_fill(color(SLATE))
+                .child(
+                    label("Connect").color(color(if s.query.text.trim().is_empty() {
+                        SMOKE
+                    } else {
+                        WHITE
+                    })),
+                )
+                .on_press(|s: &mut State| s.preview(s.query.text.trim().into())),
+        );
     row()
         .grow(1.)
         .min_w(0.)
@@ -332,13 +433,24 @@ pub fn dashboard(s: &State, available: f32) -> El {
             col()
                 .grow(1.)
                 .min_w(0.)
-                .px(24.)
-                .py(24.)
-                .gap(16.)
-                .child(search)
-                .child(toolbar(s, width))
-                .child(el().h(1.).fill(color(SLATE)))
-                .child(results(s, width)),
+                .child(
+                    col()
+                        .px(10.)
+                        .py(8.)
+                        .gap(12.)
+                        .fill(color(PANEL))
+                        .border_sides([0., 0., 1., 0.], color(SLATE))
+                        .child(search)
+                        .child(toolbar(s, width)),
+                )
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_h(0.)
+                        .px(24.)
+                        .py(20.)
+                        .child(results(s, width)),
+                ),
         )
-        .children(s.draft.as_ref().map(|d| drawer(d).key("drawer")))
+        .children(s.draft.as_ref().map(|d| drawer(s, d).key("drawer")))
 }

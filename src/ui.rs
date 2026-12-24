@@ -78,52 +78,32 @@ pub fn dot(active: bool) -> El {
         .fill(color(if active { 0x4ade80 } else { SMOKE }))
 }
 
-const NAV: [(&str, &Icon); 8] = [
+const NAV: [(&str, &Icon); 6] = [
     ("Hosts", &HOST),
     ("Keychain", &KEY),
     ("Port Forwarding", &PORT),
     ("Snippets", &CODE),
     ("Known Hosts", &KNOWN),
-    ("Connection History", &HISTORY),
-    ("Settings", &SETTINGS),
-    ("Lock Vault", &LOCK),
+    ("Logs", &HISTORY),
 ];
 
 fn sidebar(s: &State) -> El {
     let mut panel = col()
-        .w(200.)
+        .w(168.)
         .h_full()
         .fill(color(PANEL))
         .px(8.)
         .py(12.)
-        .gap(4.)
-        .border_sides([0., 1., 0., 0.], color(SLATE))
-        .child(
-            row()
-                .h(54.)
-                .items_center()
-                .gap(8.)
-                .px(8.)
-                .child(el().size(34., 34.).pixels(&s.logo))
-                .child(
-                    col()
-                        .gap(2.)
-                        .child(title("matrix"))
-                        .child(meta("Local Vault")),
-                ),
-        )
-        .child(el().h(8.));
+        .gap(6.)
+        .border_sides([0., 1., 0., 0.], color(SLATE));
     for (i, (name, glyph)) in NAV.into_iter().enumerate() {
-        if i == 6 {
-            panel = panel.child(space())
-        }
         let selected = i == s.page;
         panel = panel.child(
             row()
                 .h(34.)
                 .items_center()
-                .gap(12.)
-                .px(12.)
+                .gap(10.)
+                .px(8.)
                 .radius(8.)
                 .role("button")
                 .label(name)
@@ -131,9 +111,10 @@ fn sidebar(s: &State) -> El {
                 .fill(color(if selected { GRAPHITE } else { PANEL }))
                 .hover_fill(color(if selected { GRAPHITE } else { WELL }))
                 .child(icon(glyph, 16.).color(color(if selected { WHITE } else { SILVER })))
-                .child(label(name).color(color(if selected { WHITE } else { SILVER })))
+                .child(label(name).color(color(if selected { WHITE } else { MIST })))
                 .on_press(move |s: &mut State| {
                     s.page = i;
+                    s.library.navigate();
                     s.draft = None;
                 }),
         );
@@ -149,7 +130,13 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         .gap(8.)
         .px(12.)
         .radius(8.)
-        .fill(color(if active { GRAPHITE } else { PANEL }))
+        .fill(color(if active && matches!(kind, Tab::Terminal(_)) {
+            0x153326
+        } else if active {
+            GRAPHITE
+        } else {
+            WELL
+        }))
         .border(1., color(if active { BORDER } else { PANEL }))
         .hover_fill(color(GRAPHITE))
         .role("button")
@@ -160,11 +147,15 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         } else {
             icon(glyph, 15.).color(color(SILVER))
         })
-        .child(
-            label(name)
-                .max_w(130.)
-                .color(color(if active { WHITE } else { SILVER })),
-        )
+        .child(label(name).max_w(130.).color(color(
+            if active && matches!(kind, Tab::Terminal(_)) {
+                0x4ade80
+            } else if active {
+                WHITE
+            } else {
+                SILVER
+            },
+        )))
         .on_press(move |s: &mut State| s.switch(kind));
     if let Tab::Terminal(i) = kind {
         item = item.child(
@@ -229,7 +220,10 @@ fn terminal(s: &State, name: &str) -> El {
                 row()
                     .items_center()
                     .gap(8.)
-                    .child(label(&format!("{name} ~ %")).font(TextStyle::new(14., 400.).mono()))
+                    .child(
+                        label(&format!("{name} ~ %"))
+                            .font(TextStyle::new(s.font_size as f32, 400.).mono()),
+                    )
                     .child(el().size(8., 16.).fill(color(0x00ff66))),
             )
     };
@@ -274,12 +268,75 @@ fn placeholder(name: &str, glyph: &'static Icon, description: &str) -> El {
         .child(meta(description))
 }
 
+fn connection(s: &State, i: usize) -> El {
+    let name = &s.sessions[i];
+    let endpoint = s
+        .hosts
+        .iter()
+        .find(|h| h.name == *name)
+        .map_or_else(|| name.clone(), |h| format!("SSH {}:{}", h.address, h.port));
+    let action = |name: &str| {
+        row()
+            .role("button")
+            .label(name.to_owned())
+            .focusable(true)
+            .center()
+            .px(12.)
+            .h(32.)
+            .radius(8.)
+            .fill(color(GRAPHITE))
+            .hover_fill(color(SLATE))
+            .child(label(name))
+    };
+    col().grow(1.).items_center().pt(88.).child(
+        col()
+            .w(380.)
+            .gap(20.)
+            .child(
+                row()
+                    .items_center()
+                    .gap(12.)
+                    .child(crate::hosts::tile(&HOST, 0x214569))
+                    .child(
+                        col()
+                            .grow(1.)
+                            .min_w(0.)
+                            .gap(4.)
+                            .child(label(name))
+                            .child(meta(&endpoint)),
+                    )
+                    .child(
+                        action(if s.show_log { "Hide logs" } else { "Show logs" })
+                            .on_press(|s: &mut State| s.show_log = !s.show_log),
+                    ),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .child(icon(&PORT, 24.).color(color(0x4ade80)))
+                    .child(space().h(2.).fill(color(BORDER)))
+                    .child(icon(&TERMINAL, 22.).color(color(SILVER))),
+            )
+            .children(
+                s.show_log
+                    .then(|| meta("Preview only · No network connection was opened.")),
+            )
+            .child(
+                row()
+                    .child(action("Close").on_press(move |s: &mut State| s.close(i)))
+                    .child(space())
+                    .child(
+                        action("Preview terminal").on_press(|s: &mut State| s.connecting = None),
+                    ),
+            ),
+    )
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let width = cx.window_size().0;
     let body = match s.tab {
         Tab::Vaults => {
-            let available = width - if s.collapsed { 0. } else { 200. };
-            let (name, glyph) = NAV[s.page];
+            let available = width - if s.collapsed { 0. } else { 168. };
             row()
                 .key("vaults")
                 .grow(1.)
@@ -288,15 +345,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(if s.page == 0 {
                     hosts::dashboard(s, available).key("dashboard")
                 } else {
-                    placeholder(
-                        name,
-                        glyph,
-                        if s.page == 7 {
-                            "No vault to lock in this preview."
-                        } else {
-                            "Coming in a future release."
-                        },
-                    )
+                    crate::library::view(s, available).key(format!("page-{}", s.page))
                 })
         }
         Tab::Sftp => row()
@@ -305,6 +354,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(placeholder("Local files", &FOLDER, "File browsing preview"))
             .child(el().w(1.).fill(color(BORDER)))
             .child(placeholder("Remote files", &HOST, "No server connected")),
+        Tab::Terminal(i) if s.connecting == Some(i) => connection(s, i).key("connection"),
         Tab::Terminal(i) => terminal(s, &s.sessions[i]).key(format!("terminal-{i}")),
     };
     col()

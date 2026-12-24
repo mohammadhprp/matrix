@@ -45,9 +45,9 @@ Green is the only brand accent. Reserve amber and red for warnings and failures.
 ## Spacing and surfaces
 
 - Start with an 8px spacing unit. Use 24px dashboard margins, 16px card insets, 12px grid gaps, and 8px between related controls.
-- Give grid cards a 16px radius, a 1px outline, a white 5% inset highlight along the top, and a black 20% inset shade along the bottom. Keep the edges crisp and omit floating drop shadows.
+- Give compact grid cards a 12px radius, a 1px outline, a white 5% inset highlight along the top, and a black 20% inset shade along the bottom.
 - Use 8px corners for buttons, tabs, navigation rows, list rows, and input fields. Use 6px corners for small count and shortcut badges.
-- Place operating system glyphs in circular Graphite backgrounds. Keep connection indicators separate from the icon.
+- Use rounded square icon tiles to distinguish operating systems and groups. Keep green connection indicators separate from the icon.
 - Use Mist with Iron text for New Host and Save. Use Obsidian with a Slate outline for secondary actions. Lighten the surface or edge on hover.
 - Keep navigation integrated into the window. Reserve the full-bleed digital rain artwork for the app icon.
 
@@ -79,16 +79,16 @@ Support draggable tabs, split terminals, and keyboard navigation.
 
 ### Sidebar
 
-A collapsible 200px navigation panel with lightweight outline icons.
+A collapsible 168px navigation panel with lightweight outline icons.
 
 - Hosts
 - Keychain
 - Port Forwarding
 - Snippets
 - Known Hosts
-- Connection History
+- Logs
 
-Place Settings and Lock Vault at the bottom.
+Open Settings from the matrix application menu with ⌘,. Use a separate window with General, Vault, Terminal, SFTP, Logs, Shortcuts, and About sections. Keep vault controls in Vault. About matrix opens the About section directly.
 
 ### Hosts dashboard
 

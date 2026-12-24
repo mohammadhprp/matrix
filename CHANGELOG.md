@@ -15,6 +15,8 @@ The preview uses simulated sessions. It does not open network connections, run c
 
 ### Changed
 
+- Move preferences and About into a native Settings window. Add compact vault views, a host details drawer, snippet packages, and a connection preview.
+
 - Use the lowercase name `matrix` throughout the app and macOS distribution.
 - Apply Raycast-inspired dark surfaces, inset card edges, circular icon backgrounds, and neutral primary buttons. Keep SF Pro, OpenMono, and green indicators.
 

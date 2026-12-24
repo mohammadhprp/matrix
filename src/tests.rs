@@ -35,7 +35,8 @@ fn new_hosts_inherit_the_selected_group() {
 #[test]
 fn closing_an_earlier_tab_keeps_the_active_session() {
     let mut s = State::new();
-    s.switch(Tab::Terminal(1));
+    s.terminal("api-01".into());
+    s.terminal("mac-mini".into());
     s.close(0);
     assert!(s.tab == Tab::Terminal(0));
     assert_eq!(s.sessions[0], "mac-mini");

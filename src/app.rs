@@ -8,6 +8,8 @@ pub enum Tab {
 }
 
 pub struct Host {
+    pub port: u16,
+    pub tags: String,
     pub name: String,
     pub address: String,
     pub user: String,
@@ -30,6 +32,9 @@ pub enum Editor {
 }
 
 pub struct Draft {
+    pub port: TextEdit,
+    pub tags: TextEdit,
+    pub group: Option<usize>,
     pub editor: Editor,
     pub name: TextEdit,
     pub address: TextEdit,
@@ -37,6 +42,12 @@ pub struct Draft {
 }
 
 pub struct State {
+    pub settings: Option<rune::WindowHandle>,
+    pub preferences: usize,
+    pub font_size: u8,
+    pub library: crate::library::Library,
+    pub connecting: Option<usize>,
+    pub show_log: bool,
     pub logo: Pixels,
     pub tab: Tab,
     pub sessions: Vec<String>,
@@ -64,10 +75,17 @@ impl State {
             ("redis-dev", "dev", "Debian", 1),
             ("mac-mini", "alex", "macOS", 2),
             ("home-server", "alex", "Ubuntu", 2),
+            ("metrics", "ops", "Debian", 3),
+            ("archive", "backup", "SSH", 3),
+            ("lab-node", "dev", "SSH", 4),
+            ("worker", "ci", "Ubuntu", 5),
+            ("cache", "ci", "Debian", 5),
         ]
         .into_iter()
         .enumerate()
         .map(|(i, (name, user, os, group))| Host {
+            port: 22,
+            tags: String::new(),
             name: name.into(),
             user: user.into(),
             os,
@@ -76,14 +94,29 @@ impl State {
         })
         .collect();
         Self {
+            preferences: 0,
+            font_size: 14,
+            settings: None,
+            library: crate::library::Library::sample(),
+            connecting: None,
+            show_log: false,
             logo: Pixels::from_rgba(pic.width, pic.height, pic.rgba),
             tab: Tab::Vaults,
-            sessions: vec!["api-01".into(), "mac-mini".into()],
+            sessions: vec![],
             collapsed: false,
             page: 0,
             list: false,
             query: TextEdit::new(""),
-            groups: vec!["Production".into(), "Staging".into(), "Personal".into()],
+            groups: [
+                "Production",
+                "Staging",
+                "Personal",
+                "Operations",
+                "Lab",
+                "Build",
+            ]
+            .map(String::from)
+            .into(),
             group: None,
             hosts,
             draft: None,
@@ -103,6 +136,13 @@ impl State {
     }
 
     pub fn close(&mut self, index: usize) {
+        self.connecting = self.connecting.and_then(|i| {
+            if i == index {
+                None
+            } else {
+                Some(i - usize::from(i > index))
+            }
+        });
         self.sessions.remove(index);
         if let Tab::Terminal(active) = self.tab {
             if active == index {
@@ -113,12 +153,28 @@ impl State {
         }
     }
 
+    pub fn preview(&mut self, name: String) {
+        if name.trim().is_empty() {
+            return;
+        }
+        if let Some(i) = self.sessions.iter().position(|v| v == &name) {
+            self.switch(Tab::Terminal(i));
+            return;
+        }
+        self.terminal(name);
+        self.connecting = Some(self.sessions.len() - 1);
+        self.show_log = false;
+    }
+
     pub fn edit(&mut self, editor: Editor) {
         let host = match editor {
             Editor::Host(Some(i)) => Some(&self.hosts[i]),
             _ => None,
         };
         self.draft = Some(Draft {
+            group: host.map_or(self.group, |h| h.group),
+            port: TextEdit::new(host.map_or(22, |h| h.port).to_string()),
+            tags: TextEdit::new(host.map_or("", |h| &h.tags)),
             editor,
             name: TextEdit::new(host.map_or("", |h| &h.name)),
             address: TextEdit::new(host.map_or("", |h| &h.address)),
@@ -138,11 +194,16 @@ impl State {
                 self.group = None;
             }
             Editor::Host(index) => {
+                let Ok(port @ 1..) = d.port.text.parse::<u16>() else {
+                    return;
+                };
                 let host = Host {
+                    port,
+                    tags: d.tags.text.trim().into(),
                     name,
                     user: d.user.text.trim().into(),
                     address: d.address.text.trim().into(),
-                    group: index.map_or(self.group, |i| self.hosts[i].group),
+                    group: d.group,
                     os: index.map_or("SSH", |i| self.hosts[i].os),
                 };
                 if let Some(i) = index {
@@ -176,6 +237,14 @@ pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape if s.draft.is_some() => s.draft = None,
         Key::Enter if s.draft.is_some() => s.save(),
+        Key::Enter if s.tab == Tab::Vaults && s.page == 0 && !s.query.text.trim().is_empty() => {
+            s.preview(s.query.text.trim().into())
+        }
+        Key::Escape if s.library.editor.is_some() => s.library.editor = None,
+        Key::Command('f') if s.tab == Tab::Vaults && s.page != 0 && s.page != 5 => {
+            s.library.search = true;
+            tx.focus("library-search", true)
+        }
         _ if s.tab != Tab::Vaults || s.page != 0 || s.draft.is_some() => return false,
         Key::Command('f') => tx.focus("search", true),
         Key::Command('n') => s.edit(Editor::Host(None)),
