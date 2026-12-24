@@ -8,7 +8,7 @@ Use `feat(topic): message` for every commit. For example, `feat(search): wrap to
 
 ## Development
 
-Use the pinned toolchain and `cargo run --locked` for local development. See [AGENTS.md](AGENTS.md) for the code map and conventions. The preview resets on each launch. Use the sample hosts to reproduce issues without connecting to a server.
+Use the pinned toolchain and `cargo run --locked -- --demo` for local development. See [AGENTS.md](AGENTS.md) for the code map and conventions. Demo mode uses fictional data, resets on each launch and disables SSH handoff.
 
 ## Checks
 

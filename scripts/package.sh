@@ -29,6 +29,7 @@ cat > "$contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>matrix</string>
   <key>CFBundleIconFile</key><string>matrix.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSAppleEventsUsageDescription</key><string>Open SSH sessions you choose in Terminal.</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>NSHighResolutionCapable</key><true/>

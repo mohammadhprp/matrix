@@ -6,7 +6,7 @@ A native, keyboard-first SSH client for macOS built with Rust, [Blood](https://g
 
 ![matrix on macOS](assets/hosts.png)
 
-**Layout preview.** Uses sample data. Connections are simulated and changes reset on quit.
+**Experimental.** Save hosts locally and open SSH in macOS Terminal. Settings → Vault supports manual, encrypted iCloud Drive snapshots. Local data is unencrypted. Keep secrets out of matrix.
 
 ## Run on macOS
 

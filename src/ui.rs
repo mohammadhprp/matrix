@@ -179,6 +179,30 @@ fn bar(s: &State, inset: f32) -> El {
     for (i, name) in s.sessions.iter().enumerate() {
         tabs = tabs.child(tab(s, Tab::Terminal(i), name, &TERMINAL).key(format!("session-{i}")));
     }
+    if s.new_tab {
+        tabs = tabs.child(
+            row()
+                .key("new-tab")
+                .items_center()
+                .h(30.)
+                .w(182.)
+                .px(8.)
+                .gap(8.)
+                .radius(8.)
+                .fill(color(if s.tab == Tab::New { GRAPHITE } else { WELL }))
+                .child(button("Close new tab", &CLOSE).on_press(|s: &mut State| {
+                    s.new_tab = false;
+                    if s.tab == Tab::New {
+                        s.switch(Tab::Vaults)
+                    }
+                }))
+                .child(
+                    label("New Tab")
+                        .grow(1.)
+                        .on_press(|s: &mut State| s.switch(Tab::New)),
+                ),
+        );
+    }
     row()
         .h(46.)
         .pl(inset + 12.)
@@ -199,10 +223,19 @@ fn bar(s: &State, inset: f32) -> El {
         )
         .child(tabs)
         .child(
-            button("New terminal tab", &PLUS).on_press(|s: &mut State| s.terminal("Local".into())),
+            button("New tab", &PLUS).on_press(|s: &mut State, tx: &mut rune::Tx| {
+                s.switch(Tab::New);
+                tx.focus("finder", true)
+            }),
         )
         .child(space().h_full().min_w(20.).window_drag())
-        .child(badge("Layout preview"))
+        .child(badge(if !s.notice.is_empty() {
+            s.notice
+        } else if s.db.is_some() {
+            "Local vault"
+        } else {
+            "Layout preview"
+        }))
 }
 
 fn terminal(s: &State, name: &str) -> El {
@@ -270,11 +303,10 @@ fn placeholder(name: &str, glyph: &'static Icon, description: &str) -> El {
 
 fn connection(s: &State, i: usize) -> El {
     let name = &s.sessions[i];
-    let endpoint = s
-        .hosts
-        .iter()
-        .find(|h| h.name == *name)
-        .map_or_else(|| name.clone(), |h| format!("SSH {}:{}", h.address, h.port));
+    let endpoint = s.hosts.iter().find(|h| h.name == *name).map_or_else(
+        || name.clone(),
+        |h| format!("SSH {}@{}:{}", h.user, h.address, h.port),
+    );
     let action = |name: &str| {
         row()
             .role("button")
@@ -317,16 +349,25 @@ fn connection(s: &State, i: usize) -> El {
                     .child(space().h(2.).fill(color(BORDER)))
                     .child(icon(&TERMINAL, 22.).color(color(SILVER))),
             )
-            .children(
-                s.show_log
-                    .then(|| meta("Preview only · No network connection was opened.")),
-            )
+            .children(s.show_log.then(|| {
+                meta(if s.db.is_some() {
+                    "SSH prompts and output appear in Terminal."
+                } else {
+                    "Preview only · No network connection was opened."
+                })
+            }))
             .child(
                 row()
                     .child(action("Close").on_press(move |s: &mut State| s.close(i)))
                     .child(space())
+                    .children(s.db.is_some().then(|| {
+                        action("SSH in Terminal")
+                            .key("ssh")
+                            .on_press(move |s: &mut State| crate::ssh::launch(s, i))
+                    }))
                     .child(
-                        action("Preview terminal").on_press(|s: &mut State| s.connecting = None),
+                        action("Preview terminal")
+                            .on_press(move |s: &mut State| s.connecting[i] = false),
                     ),
             ),
     )
@@ -335,6 +376,7 @@ fn connection(s: &State, i: usize) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let width = cx.window_size().0;
     let body = match s.tab {
+        Tab::New => crate::new_tab::view(s),
         Tab::Vaults => {
             let available = width - if s.collapsed { 0. } else { 168. };
             row()
@@ -354,7 +396,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(placeholder("Local files", &FOLDER, "File browsing preview"))
             .child(el().w(1.).fill(color(BORDER)))
             .child(placeholder("Remote files", &HOST, "No server connected")),
-        Tab::Terminal(i) if s.connecting == Some(i) => connection(s, i).key("connection"),
+        Tab::Terminal(i) if s.connecting[i] => connection(s, i).key(format!("connection-{i}")),
         Tab::Terminal(i) => terminal(s, &s.sessions[i]).key(format!("terminal-{i}")),
     };
     col()

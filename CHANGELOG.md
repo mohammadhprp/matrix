@@ -11,7 +11,9 @@
 - Drag-to-install DMG, ZIP archive, SHA-256 checksums, and a detached ZIP signature for maintainer builds.
 - Blood core for responsive grid sizing, linked automatically by Cargo.
 
-The preview uses simulated sessions. It does not open network connections, run commands, or persist vault data.
+- Store hosts, groups and library entries in local SQLite. Add manual encrypted iCloud Drive snapshots and conflict checks when merging additions.
+- Open SSH in macOS Terminal after confirmation. Keep simulated panes and a separate `--demo` mode.
+- Open a searchable New Tab with +, ⌘T or ⌘K. Reveal host editing on hover or focus. Refresh the Dock icon and dashboard screenshot.
 
 ### Changed
 

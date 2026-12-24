@@ -120,7 +120,7 @@ pub fn card(name: &str) -> El {
 
 fn host_card(s: &State, i: usize) -> El {
     let host = &s.hosts[i];
-    let (glyph, tint) = match host.os {
+    let (glyph, tint) = match host.os.as_str() {
         "Ubuntu" => (&UBUNTU, 0xc95120),
         "Debian" => (&DEBIAN, 0xb52451),
         "macOS" => (&MAC, 0x434554),
@@ -139,8 +139,9 @@ fn host_card(s: &State, i: usize) -> El {
     };
     card(&host.name)
         .key(format!("host-{i}"))
+        .hover_group_focus()
         .border(1.,color(if matches!(s.draft.as_ref().map(|d|&d.editor),Some(Editor::Host(Some(index))) if *index==i){0x4ade80}else{GRAPHITE}))
-        .child(tile(glyph,tint).help(host.os))
+        .child(tile(glyph,tint).help(host.os.clone()))
         .child(
             details
                 .min_w(0.)
@@ -162,7 +163,7 @@ fn host_card(s: &State, i: usize) -> El {
                 ),
         )
         .child(
-            button("Edit host", &EDIT).on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
+            button("Edit host", &EDIT).group_opacity(0.,1.).on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
         )
         .on_press(move |s: &mut State|s.preview(s.hosts[i].name.clone()))
 }
@@ -303,7 +304,7 @@ fn drawer(s: &State, d: &Draft) -> El {
                         .child(icon(&VAULT, 16.).color(color(MIST)))
                         .child(label("Local Vault"))
                         .child(space())
-                        .child(badge("Preview")),
+                        .child(badge(if s.db.is_some() { "SQLite" } else { "Preview" })),
                 ),
             )
             .child(section().child(field("Address", |d| &mut d.address, &d.address)))
@@ -353,7 +354,7 @@ fn drawer(s: &State, d: &Draft) -> El {
                             .items_center()
                             .gap(8.)
                             .child(icon(&LOCK, 14.).color(color(SILVER)))
-                            .child(meta("Passwords disabled in preview")),
+                            .child(meta("Authenticate in Terminal")),
                     ),
             );
     } else {
@@ -452,5 +453,11 @@ pub fn dashboard(s: &State, available: f32) -> El {
                         .child(results(s, width)),
                 ),
         )
-        .children(s.draft.as_ref().map(|d| drawer(s, d).key("drawer")))
+        .children(s.draft.as_ref().map(|d| {
+            drawer(s, d).key(if matches!(d.editor, Editor::Group) {
+                "group-drawer"
+            } else {
+                "host-drawer"
+            })
+        }))
 }

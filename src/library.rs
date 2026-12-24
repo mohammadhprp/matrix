@@ -6,9 +6,10 @@ use crate::{
 };
 use rune::{Align, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, row, text_input};
 
-struct Entry {
-    section: &'static str,
-    name: String,
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Entry {
+    pub section: String,
+    pub name: String,
     detail: String,
 }
 
@@ -21,7 +22,7 @@ pub struct Editor {
 
 #[derive(Default)]
 pub struct Library {
-    entries: Vec<Entry>,
+    pub entries: Vec<Entry>,
     package: Option<&'static str>,
     pub editor: Option<Editor>,
     pub search: bool,
@@ -79,14 +80,14 @@ impl Library {
             ("Shell History", "System uptime", "uptime"),
         ] {
             data.entries.push(Entry {
-                section,
+                section: section.into(),
                 name: name.into(),
                 detail: detail.into(),
             })
         }
         for n in 10..=30 {
             data.entries.push(Entry {
-                section: "Known Hosts",
+                section: "Known Hosts".into(),
                 name: format!("192.0.2.{n}"),
                 detail: "ED25519".into(),
             })
@@ -115,7 +116,7 @@ impl Library {
             return;
         }
         let item = Entry {
-            section: d.section,
+            section: d.section.into(),
             name: d.name.text.trim().into(),
             detail: d.detail.text.trim().into(),
         };
@@ -274,11 +275,20 @@ fn editor(d: &Editor) -> El {
             primary()
                 .label("Save")
                 .child(label("Save").color(color(IRON)))
-                .on_press(|s: &mut State| s.library.save()),
+                .on_press(|s: &mut State| {
+                    s.library.save();
+                    s.persist()
+                }),
         )
 }
 
 fn logs(s: &State) -> El {
+    if s.db.is_some() {
+        return col()
+            .grow(1.)
+            .center()
+            .child(meta("Terminal sessions are not recorded."));
+    }
     let mut body = col()
         .min_w(0.)
         .grow(1.)
@@ -443,7 +453,7 @@ pub fn view(s: &State, width: f32) -> El {
                 {
                     continue;
                 }
-                let kind = item.section;
+                let kind = section;
                 let glyph = if s.page == 2 {
                     el().size(36., 36.)
                         .radius(10.)
@@ -495,5 +505,9 @@ pub fn view(s: &State, width: f32) -> El {
                 .child(toolbar(s, available))
                 .child(body),
         )
-        .children(data.editor.as_ref().map(editor))
+        .children(
+            data.editor
+                .as_ref()
+                .map(|d| editor(d).key("library-editor")),
+        )
 }

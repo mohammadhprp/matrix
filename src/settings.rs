@@ -6,8 +6,9 @@ pub fn install(mut app: App<State>) -> App<State> {
         SharedWindowSpec::new("preferences", "Settings", (760., 500.), view)
             .options(WindowOptions::default().visible(false).resizable(false))
             .keep_running()
-            .on_key(|_, event, tx| match event.key {
+            .on_key(|s, event, tx| match event.key {
                 Key::Escape | Key::Command('w') => {
+                    s.passphrase = rune::SecretInput::empty();
                     tx.close_window();
                     true
                 }
@@ -105,12 +106,40 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                     .on_press(|s: &mut State| s.collapsed = !s.collapsed),
             )
             .child(line("Theme", "Dark"))
-            .child(line("Changes", "This session only")),
+            .child(line("Preferences", "This session only")),
         1 => card
-            .child(line("Local Vault", "In-memory preview"))
-            .child(line("iCloud Drive", "Unavailable"))
-            .child(line("Master password", "Unavailable"))
-            .child(line("Lock Vault", "No encrypted vault")),
+            .gap(8.)
+            .child(line(
+                "Local Vault",
+                if s.db.is_some() {
+                    "SQLite · Unencrypted"
+                } else {
+                    "In memory"
+                },
+            ))
+            .child(line("iCloud Drive", "Manual encrypted snapshots"))
+            .child(
+                rune::secret_input(&s.passphrase, rune::TextStyle::new(13., 400.))
+                    .key("passphrase")
+                    .label("Snapshot passphrase")
+                    .h(36.)
+                    .px(10.)
+                    .radius(8.)
+                    .fill(color(WELL))
+                    .color(color(WHITE))
+                    .placeholder("Snapshot passphrase · 12+ characters", color(SILVER))
+                    .on_secret_edit(|s: &mut State| &mut s.passphrase),
+            )
+            .child(
+                toggle("Save snapshot to iCloud Drive", "↑")
+                    .on_press(|s: &mut State| crate::sync::run(s, true)),
+            )
+            .child(
+                toggle("Sync additions from latest snapshot", "↓")
+                    .on_press(|s: &mut State| crate::sync::run(s, false)),
+            )
+            .child(meta("Keep your passphrase safe. It cannot be recovered."))
+            .child(meta(s.notice)),
         2 => card
             .child(line("Font", "OpenMono"))
             .child(
@@ -143,7 +172,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(line("Find", "⌘F"))
             .child(line("New host", "⌘N"))
             .child(line("Toggle sidebar", "⌘B"))
-            .child(line("New terminal", "⌘T"))
+            .child(line("New tab", "⌘T / ⌘K"))
             .child(line("Close", "⌘W")),
         _ => card
             .child(
@@ -155,7 +184,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             )
             .child(line("Version", env!("CARGO_PKG_VERSION")))
             .child(line("License", "MIT"))
-            .child(line("Build", "Layout preview")),
+            .child(line("Build", "Experimental")),
     };
     row().w_full().h_full().fill(color(BG)).child(nav).child(
         col()

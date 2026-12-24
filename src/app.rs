@@ -2,18 +2,20 @@ use rune::{Key, KeyEvent, Pixels, TextEdit, TrayIcon, Tx};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
+    New,
     Vaults,
     Sftp,
     Terminal(usize),
 }
 
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Host {
     pub port: u16,
     pub tags: String,
     pub name: String,
     pub address: String,
     pub user: String,
-    pub os: &'static str,
+    pub os: String,
     pub group: Option<usize>,
 }
 
@@ -42,11 +44,17 @@ pub struct Draft {
 }
 
 pub struct State {
+    pub db: Option<crate::storage::Database>,
+    pub notice: &'static str,
+    pub passphrase: rune::SecretInput,
+    pub new_tab: bool,
+    pub finder: TextEdit,
+    pub recent: Vec<usize>,
     pub settings: Option<rune::WindowHandle>,
     pub preferences: usize,
     pub font_size: u8,
     pub library: crate::library::Library,
-    pub connecting: Option<usize>,
+    pub connecting: Vec<bool>,
     pub show_log: bool,
     pub logo: Pixels,
     pub tab: Tab,
@@ -88,17 +96,23 @@ impl State {
             tags: String::new(),
             name: name.into(),
             user: user.into(),
-            os,
+            os: os.into(),
             group: Some(group),
             address: format!("192.0.2.{}", 10 + i),
         })
         .collect();
         Self {
+            db: None,
+            notice: "",
+            passphrase: rune::SecretInput::empty(),
+            new_tab: false,
+            finder: TextEdit::new(""),
+            recent: (0..11).collect(),
             preferences: 0,
             font_size: 14,
             settings: None,
             library: crate::library::Library::sample(),
-            connecting: None,
+            connecting: vec![],
             show_log: false,
             logo: Pixels::from_rgba(pic.width, pic.height, pic.rgba),
             tab: Tab::Vaults,
@@ -125,6 +139,10 @@ impl State {
     }
 
     pub fn switch(&mut self, tab: Tab) {
+        if tab == Tab::New {
+            self.new_tab = true;
+            self.finder = TextEdit::new("")
+        }
         self.tab = tab;
         self.draft = None;
         self.split = None;
@@ -132,17 +150,12 @@ impl State {
 
     pub fn terminal(&mut self, name: String) {
         self.sessions.push(name);
+        self.connecting.push(false);
         self.switch(Tab::Terminal(self.sessions.len() - 1));
     }
 
     pub fn close(&mut self, index: usize) {
-        self.connecting = self.connecting.and_then(|i| {
-            if i == index {
-                None
-            } else {
-                Some(i - usize::from(i > index))
-            }
-        });
+        self.connecting.remove(index);
         self.sessions.remove(index);
         if let Tab::Terminal(active) = self.tab {
             if active == index {
@@ -157,12 +170,19 @@ impl State {
         if name.trim().is_empty() {
             return;
         }
+        if self.tab == Tab::New {
+            self.new_tab = false
+        }
+        if let Some(i) = self.hosts.iter().position(|h| h.name == name) {
+            self.recent.retain(|&j| j != i);
+            self.recent.insert(0, i);
+        }
         if let Some(i) = self.sessions.iter().position(|v| v == &name) {
             self.switch(Tab::Terminal(i));
             return;
         }
         self.terminal(name);
-        self.connecting = Some(self.sessions.len() - 1);
+        self.connecting[self.sessions.len() - 1] = true;
         self.show_log = false;
     }
 
@@ -204,7 +224,7 @@ impl State {
                     user: d.user.text.trim().into(),
                     address: d.address.text.trim().into(),
                     group: d.group,
-                    os: index.map_or("SSH", |i| self.hosts[i].os),
+                    os: index.map_or_else(|| "SSH".into(), |i| self.hosts[i].os.clone()),
                 };
                 if let Some(i) = index {
                     self.hosts[i] = host
@@ -215,12 +235,17 @@ impl State {
         }
         self.query = TextEdit::new("");
         self.draft = None;
+        self.persist();
     }
 }
 
 pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     match event.key {
         Key::Command('q') => tx.quit(),
+        Key::Command('w') | Key::Escape if s.tab == Tab::New => {
+            s.new_tab = false;
+            s.switch(Tab::Vaults)
+        }
         Key::Command('w') => {
             if let Tab::Terminal(i) = s.tab {
                 s.close(i)
@@ -229,7 +254,11 @@ pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Command('b') => s.collapsed = !s.collapsed,
-        Key::Command('t') => s.terminal("Local".into()),
+        Key::Command('t' | 'k') => {
+            s.switch(Tab::New);
+            tx.focus("finder", true)
+        }
+        Key::Enter if s.tab == Tab::New => crate::new_tab::first(s),
         Key::Command('1') => s.switch(Tab::Vaults),
         Key::Command('2') => s.switch(Tab::Sftp),
         Key::Command(c @ '3'..='9') if (c as usize - '3' as usize) < s.sessions.len() => {
