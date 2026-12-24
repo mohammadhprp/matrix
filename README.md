@@ -22,7 +22,14 @@ cd matrix
 cargo run --locked
 ```
 
-For a local, ad hoc signed `dist/Matrix.app`, run `bash scripts/package.sh`.
+Run `bash scripts/package.sh` to build `dist/Matrix.app`, a drag-to-install DMG, a ZIP, and SHA-256 checksums. The macOS app is ad hoc signed and has not been notarized.
+
+Maintainer builds also include `Matrix.zip.sig` when the Matrix signing key is available. Verify the archive from the repository root:
+
+```sh
+ssh-keygen -Y verify -f assets/update-signers -I matrix -n matrix-update \
+  -s dist/Matrix.zip.sig < dist/Matrix.zip
+```
 
 | Shortcut | Action |
 |---|---|

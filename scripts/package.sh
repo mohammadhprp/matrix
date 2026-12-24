@@ -36,5 +36,30 @@ PLIST
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$work/Matrix.app"
 codesign --verify --strict "$work/Matrix.app"
+ditto -c -k --keepParent "$work/Matrix.app" "$work/Matrix.zip"
+unzip -tq "$work/Matrix.zip"
+
+key=${MATRIX_UPDATE_KEY:-"$HOME/.local/share/matrix-release/signing"}
+if [[ -f "$key" || -n "${MATRIX_UPDATE_KEY:-}" ]]; then
+  ssh-keygen -Y sign -f "$key" -n matrix-update "$work/Matrix.zip"
+  ssh-keygen -Y verify -f assets/update-signers -I matrix -n matrix-update \
+    -s "$work/Matrix.zip.sig" < "$work/Matrix.zip"
+else
+  echo "No Matrix signing key found; skipping detached ZIP signature." >&2
+fi
+
+mkdir "$work/image"
+ditto "$work/Matrix.app" "$work/image/Matrix.app"
+ln -s /Applications "$work/image/Applications"
+hdiutil create -volname Matrix -fs HFS+ -format UDZO -srcfolder "$work/image" "$work/Matrix.dmg"
+hdiutil verify "$work/Matrix.dmg"
+(
+  cd "$work"
+  for file in Matrix.dmg Matrix.zip; do
+    shasum -a 256 "$file" > "$file.sha256"
+    shasum -a 256 -c "$file.sha256"
+  done
+)
 rm -rf dist/Matrix.app
-mv "$work/Matrix.app" dist/
+rm -f dist/Matrix.zip.sig
+mv "$work/Matrix.app" "$work"/Matrix.dmg* "$work"/Matrix.zip* dist/
