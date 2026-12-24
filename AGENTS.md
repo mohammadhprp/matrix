@@ -4,18 +4,26 @@ These instructions apply throughout the repository.
 
 ## Scope
 
-Read `README.md` for current behavior and `GLOSSARY.md` for the product direction. Use lowercase `matrix` for the app name and distribution files. This native Rust, Blood, and Rune SSH client starts on macOS. The current milestone is an interactive layout preview. Keep sample data in memory and label simulated sessions clearly. Only add networking, shell execution, credential handling, or persistent storage when explicitly requested.
+Read `README.md` for current behavior and `GLOSSARY.md` for the product direction. Use lowercase `matrix` for the app name and distribution files. This native Rust, Blood, and Rune SSH client starts on macOS. The current release is an embedded SSH client with Keychain credentials and encrypted snapshot sync. Keep `--demo` sample data in memory and label simulated sessions clearly.
 
 ## Code map
 
 | Area | File |
 |---|---|
 | Window, fonts, and startup | `src/main.rs` |
-| Preview state, navigation, and shortcuts | `src/app.rs` |
-| Theme, tabs, sidebar, and terminal panes | `src/ui.rs` |
+| Application state, navigation, and shortcuts | `src/app.rs` |
+| Theme, tabs, sidebar, and shared UI | `src/ui.rs` |
 | Host dashboard, groups, and editor | `src/hosts.rs` |
-| Blood layout logic and Rust bindings | `src/core/` |
-| Blood static library build | `package.blood`, `build.rs` |
+| New Tab search and result selection | `src/new_tab.rs` |
+| Embedded sessions, splits, paste, and handoffs | `src/session.rs` |
+| PTY and Alacritty terminal engine | `src/terminal.rs` |
+| OpenSSH, SFTP, and forwarding arguments | `src/ssh.rs` |
+| Keychain credentials and editors | `src/credentials.rs` |
+| Temporary session agent and askpass helper | `src/agent.rs` |
+| SQLite vault and snapshot payloads | `src/storage.rs`, `src/storage/database.rs` |
+| Encrypted iCloud Drive snapshots | `src/sync.rs` |
+| Library views, forwarding rules, and logs | `src/library.rs` |
+| Blood layout and search logic | `src/core/`, `package.blood`, `build.rs` |
 | Outline icons | `src/icons.rs` |
 | Behavior tests | `src/tests.rs` |
 | Local macOS bundle | `scripts/package.sh` |

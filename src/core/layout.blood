@@ -6,3 +6,13 @@ pub fn columns(width: u64) -> u64 {
     if width < 278 { return 1 }
     1 + (width - 278) / 290
 }
+
+// Use fixed-point units so fractional glyph advances survive layout.
+@export("matrix_cells")
+pub fn cells(space: u64, step: u64, limit: u64) -> u64 {
+    if step == 0 || limit < 2 { return 2 }
+    let count = space / step
+    if count < 2 { return 2 }
+    if count > limit { return limit }
+    count
+}

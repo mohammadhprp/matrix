@@ -72,11 +72,6 @@ pub fn button(name: &str, glyph: &'static Icon) -> El {
         .hover_fill(color(GRAPHITE))
         .child(icon(glyph, 16.).color(color(SILVER)))
 }
-pub fn dot(active: bool) -> El {
-    el().size(7., 7.)
-        .radius(4.)
-        .fill(color(if active { 0x4ade80 } else { SMOKE }))
-}
 
 const NAV: [(&str, &Icon); 6] = [
     ("Hosts", &HOST),
@@ -114,6 +109,7 @@ fn sidebar(s: &State) -> El {
                 .child(label(name).color(color(if selected { WHITE } else { MIST })))
                 .on_press(move |s: &mut State| {
                     s.page = i;
+                    s.secret_editor = None;
                     s.library.navigate();
                     s.draft = None;
                 }),
@@ -130,32 +126,18 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         .gap(8.)
         .px(12.)
         .radius(8.)
-        .fill(color(if active && matches!(kind, Tab::Terminal(_)) {
-            0x153326
-        } else if active {
-            GRAPHITE
-        } else {
-            WELL
-        }))
+        .fill(color(if active { GRAPHITE } else { WELL }))
         .border(1., color(if active { BORDER } else { PANEL }))
         .hover_fill(color(GRAPHITE))
         .role("button")
         .label(name.to_owned())
         .focusable(true)
-        .child(if matches!(kind, Tab::Terminal(_)) {
-            dot(true)
-        } else {
-            icon(glyph, 15.).color(color(SILVER))
-        })
-        .child(label(name).max_w(130.).color(color(
-            if active && matches!(kind, Tab::Terminal(_)) {
-                0x4ade80
-            } else if active {
-                WHITE
-            } else {
-                SILVER
-            },
-        )))
+        .child(icon(glyph, 15.).color(color(SILVER)))
+        .child(
+            label(name)
+                .max_w(130.)
+                .color(color(if active { WHITE } else { SILVER })),
+        )
         .on_press(move |s: &mut State| s.switch(kind));
     if let Tab::Terminal(i) = kind {
         item = item.child(
@@ -176,8 +158,12 @@ fn bar(s: &State, inset: f32) -> El {
         .items_center()
         .child(tab(s, Tab::Vaults, "Vaults", &VAULT).key("vaults-tab"))
         .child(tab(s, Tab::Sftp, "SFTP", &FOLDER).key("sftp-tab"));
-    for (i, name) in s.sessions.iter().enumerate() {
-        tabs = tabs.child(tab(s, Tab::Terminal(i), name, &TERMINAL).key(format!("session-{i}")));
+    for (i, session) in s.sessions.iter().enumerate() {
+        tabs = tabs.child(
+            tab(s, Tab::Terminal(i), &session.name, &TERMINAL)
+                .key(format!("session-{}", session.id))
+                .help(session.endpoint()),
+        );
     }
     if s.new_tab {
         tabs = tabs.child(
@@ -230,11 +216,15 @@ fn bar(s: &State, inset: f32) -> El {
         )
         .child(space().h_full().min_w(20.).window_drag())
         .child(badge(if !s.notice.is_empty() {
-            s.notice
+            &s.notice
         } else if s.db.is_some() {
             "Local vault"
         } else {
-            "Layout preview"
+            if s.demo {
+                "Layout preview"
+            } else {
+                "Vault offline"
+            }
         }))
 }
 
@@ -290,90 +280,60 @@ fn terminal(s: &State, name: &str) -> El {
         .child(panes)
 }
 
-fn placeholder(name: &str, glyph: &'static Icon, description: &str) -> El {
-    col()
-        .key(name.to_owned())
+pub fn destinations(s: &State, service: crate::ssh::Service) -> El {
+    let mut list = col()
         .grow(1.)
-        .center()
+        .px(32.)
+        .py(24.)
         .gap(10.)
-        .child(icon(glyph, 28.).color(color(SILVER)))
-        .child(title(name))
-        .child(meta(description))
-}
-
-fn connection(s: &State, i: usize) -> El {
-    let name = &s.sessions[i];
-    let endpoint = s.hosts.iter().find(|h| h.name == *name).map_or_else(
-        || name.clone(),
-        |h| format!("SSH {}@{}:{}", h.user, h.address, h.port),
-    );
-    let action = |name: &str| {
-        row()
-            .role("button")
-            .label(name.to_owned())
-            .focusable(true)
-            .center()
-            .px(12.)
-            .h(32.)
-            .radius(8.)
-            .fill(color(GRAPHITE))
-            .hover_fill(color(SLATE))
-            .child(label(name))
-    };
-    col().grow(1.).items_center().pt(88.).child(
-        col()
-            .w(380.)
-            .gap(20.)
-            .child(
-                row()
-                    .items_center()
-                    .gap(12.)
-                    .child(crate::hosts::tile(&HOST, 0x214569))
-                    .child(
-                        col()
-                            .grow(1.)
-                            .min_w(0.)
-                            .gap(4.)
-                            .child(label(name))
-                            .child(meta(&endpoint)),
-                    )
-                    .child(
-                        action(if s.show_log { "Hide logs" } else { "Show logs" })
-                            .on_press(|s: &mut State| s.show_log = !s.show_log),
-                    ),
-            )
-            .child(
-                row()
-                    .items_center()
-                    .child(icon(&PORT, 24.).color(color(0x4ade80)))
-                    .child(space().h(2.).fill(color(BORDER)))
-                    .child(icon(&TERMINAL, 22.).color(color(SILVER))),
-            )
-            .children(s.show_log.then(|| {
-                meta(if s.db.is_some() {
-                    "SSH prompts and output appear in Terminal."
-                } else {
-                    "Preview only · No network connection was opened."
-                })
-            }))
-            .child(
-                row()
-                    .child(action("Close").on_press(move |s: &mut State| s.close(i)))
-                    .child(space())
-                    .children(s.db.is_some().then(|| {
-                        action("SSH in Terminal")
-                            .key("ssh")
-                            .on_press(move |s: &mut State| crate::ssh::launch(s, i))
-                    }))
-                    .child(
-                        action("Preview terminal")
-                            .on_press(move |s: &mut State| s.connecting[i] = false),
-                    ),
-            ),
-    )
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(title(&format!("{} · Choose a host", service.title())));
+    if s.hosts.is_empty() {
+        list = list.child(meta("Add a host in Vaults first."))
+    }
+    for (i, h) in s.hosts.iter().enumerate() {
+        let target = service.clone();
+        list = list.child(
+            hosts::card(&h.name)
+                .key(format!("destination-{}", h.id))
+                .child(icon(&HOST, 18.).color(color(SILVER)))
+                .child(label(&h.name))
+                .child(meta(&crate::ssh::Destination::from_host(h).label()))
+                .on_press(move |s: &mut State| s.open_host(i, target.clone())),
+        )
+    }
+    list
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if s.locked() {
+        return col()
+            .key("locked")
+            .w_full()
+            .h_full()
+            .fill(color(BG))
+            .center()
+            .gap(16.)
+            .child(icon(&LOCK, 32.).color(color(SILVER)))
+            .child(title("Unlock matrix"))
+            .child(
+                rune::secret_input(&s.passphrase, TextStyle::new(14., 400.))
+                    .key("unlock")
+                    .label("Vault passphrase")
+                    .placeholder("Vault passphrase", color(SILVER))
+                    .w(320.)
+                    .h(38.)
+                    .px(12.)
+                    .radius(8.)
+                    .fill(color(WELL))
+                    .color(color(WHITE))
+                    .on_secret_edit(|s: &mut State| &mut s.passphrase),
+            )
+            .child(crate::session::action("Unlock").on_press(State::vault_action))
+            .child(meta(&s.notice));
+    }
     let width = cx.window_size().0;
     let body = match s.tab {
         Tab::New => crate::new_tab::view(s),
@@ -390,14 +350,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     crate::library::view(s, available).key(format!("page-{}", s.page))
                 })
         }
-        Tab::Sftp => row()
-            .key("sftp")
-            .grow(1.)
-            .child(placeholder("Local files", &FOLDER, "File browsing preview"))
-            .child(el().w(1.).fill(color(BORDER)))
-            .child(placeholder("Remote files", &HOST, "No server connected")),
-        Tab::Terminal(i) if s.connecting[i] => connection(s, i).key(format!("connection-{i}")),
-        Tab::Terminal(i) => terminal(s, &s.sessions[i]).key(format!("terminal-{i}")),
+        Tab::Sftp => destinations(s, crate::ssh::Service::Sftp).key("sftp"),
+        Tab::Terminal(i) if s.demo => terminal(s, &s.sessions[i].name).key(format!("terminal-{i}")),
+        Tab::Terminal(i) => crate::session::view(s, i, cx.window_size()).key(format!(
+            "terminal-{}-{}",
+            s.sessions[i].id,
+            s.sessions[i].panes.len()
+        )),
     };
     col()
         .w_full()
@@ -405,4 +364,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(color(BG))
         .child(bar(s, cx.titlebar_inset()))
         .child(body)
+        .on_paste(|s: &mut State, v, _| crate::session::paste(s, v))
 }

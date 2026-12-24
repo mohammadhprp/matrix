@@ -1,0 +1,34 @@
+namespace matrix
+
+// The index and query are normalized once by Rust. No per-host case conversion.
+@export("matrix_rank")
+pub fn rank(title: [u8], details: [u8], query: [u8]) -> i32 {
+    let name = std.text.from_utf8_slice(title) ?? ""
+    let extra = std.text.from_utf8_slice(details) ?? ""
+    let text = std.text.from_utf8_slice(query) ?? ""
+    if text.is_empty() { return 1 }
+    if text == name { return 1000 }
+    let score: i32 = 1
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        if name.starts_with(word) { score += 12 }
+        else if name.contains(word) { score += 6 }
+        else if !extra.contains(word) { return 0 }
+    }
+    score
+}
+
+@export("matrix_select")
+pub fn select_row(current: i32, count: i32, delta: i32) -> i32 {
+    if count <= 0 { return -1 }
+    if current < 0 || current >= count {
+        if delta < 0 { return count - 1 }
+        return 0
+    }
+    if delta < 0 {
+        if current == 0 { return count - 1 }
+        return current - 1
+    }
+    if current == count - 1 { return 0 }
+    current + 1
+}

@@ -43,10 +43,7 @@ fn toolbar(s: &State, width: f32) -> El {
             action("New Group", &FOLDER, compact, false)
                 .on_press(|s: &mut State| s.edit(Editor::Group)),
         )
-        .child(
-            action("Terminal", &TERMINAL, compact, false)
-                .on_press(|s: &mut State| s.terminal("Local".into())),
-        )
+        .child(action("Terminal", &TERMINAL, compact, false).on_press(State::local))
         .child(space())
         .child(
             row()
@@ -126,7 +123,10 @@ fn host_card(s: &State, i: usize) -> El {
         "macOS" => (&MAC, 0x434554),
         _ => (&HOST, 0x214569),
     };
-    let active = s.sessions.contains(&host.name);
+    let active = s
+        .sessions
+        .iter()
+        .any(|v| v.host == Some(host.id) && v.panes.iter().any(|p| p.exit().is_none()));
     let detail = match (host.user.is_empty(), host.address.is_empty()) {
         (_, true) => host.user.clone(),
         (true, _) => host.address.clone(),
@@ -153,7 +153,7 @@ fn host_card(s: &State, i: usize) -> El {
                         .min_w(0.)
                         .shrink()
                         .child(label(&host.name).min_w(0.).shrink())
-                        .children(active.then(||dot(true))),
+                        .children(active.then(||badge("Open").key("open"))),
                 )
                 .child(
                     meta(&detail)
@@ -165,7 +165,7 @@ fn host_card(s: &State, i: usize) -> El {
         .child(
             button("Edit host", &EDIT).group_opacity(0.,1.).on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
         )
-        .on_press(move |s: &mut State|s.preview(s.hosts[i].name.clone()))
+        .on_press(move |s: &mut State|s.open_host(i,crate::ssh::Service::Ssh))
 }
 
 fn results(s: &State, width: f32) -> El {
@@ -192,7 +192,7 @@ fn results(s: &State, width: f32) -> El {
                     .contains(&s.query.text.trim().to_lowercase())
             })
             .map(|(i, name)| {
-                let count = s.hosts.iter().filter(|h| h.group == Some(i)).count();
+                let count = s.index.counts[i];
                 card(name)
                     .key(format!("group-{i}"))
                     .h(56.)
@@ -222,11 +222,10 @@ fn results(s: &State, width: f32) -> El {
         }
     }
     let cards: Vec<_> = s
-        .hosts
-        .iter()
-        .enumerate()
-        .filter(|(_, h)| (s.group.is_none() || h.group == s.group) && h.matches(&s.query.text))
-        .map(|(i, _)| host_card(s, i))
+        .index
+        .find(&s.query.text, s.group)
+        .into_iter()
+        .map(|i| host_card(s, i))
         .collect();
     let heading = s.group.map_or("Hosts", |i| s.groups[i].as_str());
     body = body.child(
@@ -342,20 +341,18 @@ fn drawer(s: &State, d: &Draft) -> El {
             )
             .child(
                 section()
-                    .child(field("SSH port", |d| &mut d.port, &d.port))
+                    .child(field(
+                        "SSH port · blank inherits config",
+                        |d| &mut d.port,
+                        &d.port,
+                    ))
                     .children(
-                        (!matches!(d.port.text.parse::<u16>(), Ok(1..)))
+                        (!d.port.text.is_empty() && !matches!(d.port.text.parse::<u16>(), Ok(1..)))
                             .then(|| meta("Enter a port from 1 to 65535.")),
                     )
                     .child(title("Credentials"))
                     .child(field("Username", |d| &mut d.user, &d.user))
-                    .child(
-                        row()
-                            .items_center()
-                            .gap(8.)
-                            .child(icon(&LOCK, 14.).color(color(SILVER)))
-                            .child(meta("Authenticate in Terminal")),
-                    ),
+                    .child(crate::credentials::picker(s, d)),
             );
     } else {
         fields = fields.child(name)
@@ -373,10 +370,13 @@ fn drawer(s: &State, d: &Draft) -> El {
             )
             .children(matches!(d.editor, Editor::Host(_)).then(|| {
                 action("Connect", &TERMINAL, false, false).on_press(|s: &mut State| {
-                    let name = s.draft.as_ref().unwrap().name.text.trim().to_owned();
+                    let index = match s.draft.as_ref().unwrap().editor {
+                        Editor::Host(Some(i)) => i,
+                        _ => s.hosts.len(),
+                    };
                     s.save();
                     if s.draft.is_none() {
-                        s.preview(name)
+                        s.open_host(index, crate::ssh::Service::Ssh)
                     }
                 })
             })),
@@ -425,7 +425,7 @@ pub fn dashboard(s: &State, available: f32) -> El {
                         WHITE
                     })),
                 )
-                .on_press(|s: &mut State| s.preview(s.query.text.trim().into())),
+                .on_press(State::quick),
         );
     row()
         .grow(1.)
@@ -453,11 +453,17 @@ pub fn dashboard(s: &State, available: f32) -> El {
                         .child(results(s, width)),
                 ),
         )
-        .children(s.draft.as_ref().map(|d| {
-            drawer(s, d).key(if matches!(d.editor, Editor::Group) {
-                "group-drawer"
-            } else {
-                "host-drawer"
-            })
-        }))
+        .children(s.secret_editor.as_ref().map(crate::credentials::editor))
+        .children(
+            s.draft
+                .as_ref()
+                .filter(|_| s.secret_editor.is_none())
+                .map(|d| {
+                    drawer(s, d).key(if matches!(d.editor, Editor::Group) {
+                        "group-drawer"
+                    } else {
+                        "host-drawer"
+                    })
+                }),
+        )
 }

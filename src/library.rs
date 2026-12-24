@@ -22,6 +22,7 @@ pub struct Editor {
 
 #[derive(Default)]
 pub struct Library {
+    forward: Option<String>,
     pub entries: Vec<Entry>,
     package: Option<&'static str>,
     pub editor: Option<Editor>,
@@ -95,6 +96,7 @@ impl Library {
         data
     }
     pub fn navigate(&mut self) {
+        self.forward = None;
         self.package = None;
         self.editor = None;
         self.search = false;
@@ -128,7 +130,6 @@ impl Library {
         if PACKAGES.contains(&d.section) {
             self.package = Some(d.section)
         }
-        self.editor = None;
         self.query = TextEdit::new("");
     }
 }
@@ -136,7 +137,7 @@ impl Library {
 fn toolbar(s: &State, width: f32) -> El {
     let data = &s.library;
     let (name, section) = match s.page {
-        1 => ("New key", "Keys"),
+        1 => ("Key label", "Keys"),
         2 => ("New forwarding", "Port Forwarding"),
         3 => (
             "New snippet",
@@ -144,7 +145,7 @@ fn toolbar(s: &State, width: f32) -> El {
                 .filter(|v| PACKAGES.contains(v))
                 .unwrap_or(PACKAGES[0]),
         ),
-        _ => ("Import", "Known Hosts"),
+        _ => ("Add address", "Known Hosts"),
     };
     let mut bar = row()
         .h(54.)
@@ -175,29 +176,7 @@ fn toolbar(s: &State, width: f32) -> El {
             action(name, &PLUS, width < 340., false)
                 .on_press(move |s: &mut State| s.library.edit(section, None)),
         );
-        if s.page == 1 {
-            for (name, glyph) in [
-                ("Identity", &KEY),
-                ("Certificate", &KNOWN),
-                ("Touch ID", &LOCK),
-                ("FIDO2", &VAULT),
-            ] {
-                bar = bar.child(action(name, glyph, width < 820., false).on_press(
-                    move |s: &mut State| {
-                        let data = &mut s.library;
-                        data.edit(
-                            if name == "Identity" {
-                                "Identities"
-                            } else {
-                                "Keys"
-                            },
-                            None,
-                        );
-                        data.editor.as_mut().unwrap().detail = TextEdit::new(name);
-                    },
-                ))
-            }
-        } else if s.page == 3 {
+        if s.page == 3 && s.demo {
             bar = bar.child(
                 action("Shell History", &HISTORY, width < 550., false)
                     .on_press(|s: &mut State| s.library.package = Some("Shell History")),
@@ -269,25 +248,106 @@ fn editor(d: &Editor) -> El {
             |d| &mut d.name,
         ))
         .child(input(&d.detail, detail, |d| &mut d.detail))
-        .child(meta("Sample data only. No secrets."))
+        .child(meta(match d.section {
+            "Known Hosts" => "Address only · OpenSSH verifies keys",
+            "Keys" | "Identities" => "Label only · Use your SSH agent",
+            _ => "Keep secrets out of these fields.",
+        }))
+        .children((d.section == "Port Forwarding").then(|| {
+            col()
+                .key("routes")
+                .gap(6.)
+                .child(meta("Local: L:8080:web:80"))
+                .child(meta("Remote: R:8080:localhost:80"))
+                .child(meta("SOCKS: D:1080"))
+                .child(
+                    crate::session::action("Choose host…").on_press(|s: &mut State| {
+                        let raw = s
+                            .library
+                            .editor
+                            .as_ref()
+                            .unwrap()
+                            .detail
+                            .text
+                            .trim()
+                            .to_owned();
+                        if crate::ssh::route(&raw).is_some() {
+                            s.library.forward = Some(raw)
+                        } else {
+                            s.notice = "Enter a local, remote or SOCKS route".into()
+                        }
+                    }),
+                )
+        }))
+        .children(PACKAGES.contains(&d.section).then(|| {
+            crate::session::action("Insert into last shell…")
+                .key("insert")
+                .on_press(|s: &mut State| {
+                    let text = s.library.editor.as_ref().unwrap().detail.text.clone();
+                    if let Some(i) = s.sessions.iter().rposition(|v| {
+                        matches!(
+                            v.service,
+                            crate::ssh::Service::Ssh | crate::ssh::Service::Local
+                        ) && !v.panes.is_empty()
+                    }) {
+                        s.sessions[i].review(text);
+                        s.switch(crate::app::Tab::Terminal(i))
+                    } else {
+                        s.notice = "Open a shell first".into()
+                    }
+                })
+        }))
         .child(space())
         .child(
             primary()
                 .label("Save")
                 .child(label("Save").color(color(IRON)))
                 .on_press(|s: &mut State| {
+                    if s.library
+                        .editor
+                        .as_ref()
+                        .is_none_or(|d| d.name.text.trim().is_empty())
+                    {
+                        s.notice = "Enter a name".into();
+                        return;
+                    }
+                    let old = s.library.entries.clone();
                     s.library.save();
-                    s.persist()
+                    if s.persist() {
+                        s.library.editor = None
+                    } else {
+                        s.library.entries = old
+                    }
                 }),
         )
 }
 
 fn logs(s: &State) -> El {
-    if s.db.is_some() {
-        return col()
+    if !s.demo {
+        let mut list = col()
             .grow(1.)
-            .center()
-            .child(meta("Terminal sessions are not recorded."));
+            .px(24.)
+            .py(20.)
+            .gap(12.)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                row()
+                    .items_center()
+                    .child(title("Session events"))
+                    .child(space())
+                    .child(
+                        crate::session::action("Clear").on_press(|s: &mut State| s.events.clear()),
+                    ),
+            )
+            .child(meta(
+                "This launch only · Terminal contents are never recorded.",
+            ));
+        for (i, event) in s.events.iter().enumerate().rev() {
+            list = list.child(label(event).key(format!("event-{i}")))
+        }
+        return list;
     }
     let mut body = col()
         .min_w(0.)
@@ -372,10 +432,25 @@ fn logs(s: &State) -> El {
 }
 
 pub fn view(s: &State, width: f32) -> El {
+    if s.page == 1 && !s.demo {
+        return crate::credentials::view(s, width);
+    }
     if s.page == 5 {
         return logs(s);
     }
     let data = &s.library;
+    if let Some(raw) = &data.forward {
+        return col()
+            .grow(1.)
+            .child(
+                crate::session::action("Back to rule")
+                    .on_press(|s: &mut State| s.library.forward = None),
+            )
+            .child(crate::ui::destinations(
+                s,
+                crate::ssh::Service::Forward(raw.clone()),
+            ));
+    }
     let available = width - if data.editor.is_some() { 260. } else { 0. };
     let content = available - 48.;
     let cols = if s.list {

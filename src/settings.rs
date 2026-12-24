@@ -111,13 +111,29 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .gap(8.)
             .child(line(
                 "Local Vault",
-                if s.db.is_some() {
+                if s.db.as_ref().is_some_and(|db| db.protected()) {
+                    "SQLite · Encrypted"
+                } else if s.db.is_some() {
                     "SQLite · Unencrypted"
                 } else {
                     "In memory"
                 },
             ))
             .child(line("iCloud Drive", "Manual encrypted snapshots"))
+            .child(
+                toggle(
+                    "Sync keys and identities",
+                    if s.sync_credentials {
+                        "On · encrypted"
+                    } else {
+                        "Local Keychain only"
+                    },
+                )
+                .on_press(|s: &mut State| {
+                    s.sync_credentials = !s.sync_credentials;
+                    s.persist();
+                }),
+            )
             .child(
                 rune::secret_input(&s.passphrase, rune::TextStyle::new(13., 400.))
                     .key("passphrase")
@@ -127,8 +143,24 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                     .radius(8.)
                     .fill(color(WELL))
                     .color(color(WHITE))
-                    .placeholder("Snapshot passphrase · 12+ characters", color(SILVER))
+                    .placeholder(
+                        "Vault or snapshot passphrase · 12+ characters",
+                        color(SILVER),
+                    )
                     .on_secret_edit(|s: &mut State| &mut s.passphrase),
+            )
+            .child(
+                toggle(
+                    if s.locked() {
+                        "Unlock vault"
+                    } else if s.db.as_ref().is_some_and(|d| d.protected()) {
+                        "Lock vault and close sessions"
+                    } else {
+                        "Encrypt vault with passphrase"
+                    },
+                    "→",
+                )
+                .on_press(State::vault_action),
             )
             .child(
                 toggle("Save snapshot to iCloud Drive", "↑")
@@ -139,7 +171,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                     .on_press(|s: &mut State| crate::sync::run(s, false)),
             )
             .child(meta("Keep your passphrase safe. It cannot be recovered."))
-            .child(meta(s.notice)),
+            .child(meta(&s.notice)),
         2 => card
             .child(line("Font", "OpenMono"))
             .child(
@@ -162,10 +194,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             )
             .child(line("Cursor", "Block")),
         3 => card
-            .child(line("Layout", "Local and remote panes"))
-            .child(line("File transfers", "Preview only")),
+            .child(line("Client", "OpenSSH SFTP"))
+            .child(line("File transfers", "Interactive · put / get")),
         4 => card
-            .child(line("Session history", "Sample data"))
+            .child(line("Session history", "In memory only"))
             .child(line("Recording", "Off")),
         5 => card
             .child(line("Settings", "⌘,"))

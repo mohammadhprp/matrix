@@ -1,0 +1,21 @@
+namespace matrix
+
+test "prefer exact titles and require every search token" {
+    assert rank("api", "ops", "api") > rank("api-01", "ops", "api")
+    assert rank("api-01", "ops", "api") > rank("my-api", "ops", "api")
+    assert rank("api-01", "deploy staging", "staging api") > 0
+    assert rank("api-01", "deploy staging", "prod api") == 0
+}
+
+test "selection wraps and handles empty results" {
+    assert select_row(-1, 0, 1) == -1
+    assert select_row(-1, 4, -1) == 3
+    assert select_row(3, 4, 1) == 0
+    assert select_row(0, 4, -1) == 3
+}
+
+test "bound terminal allocation during resize" {
+    assert cells(1, 0, 500) == 2
+    assert cells(8000, 83, 500) == 96
+    assert cells(999999, 83, 500) == 500
+}

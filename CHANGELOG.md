@@ -9,19 +9,27 @@
 - Terminal previews with horizontal and vertical splits, a two-pane SFTP placeholder, and keyboard navigation.
 - Local macOS app packaging with the matrix icon and bundled OpenMono font.
 - Drag-to-install DMG, ZIP archive, SHA-256 checksums, and a detached ZIP signature for maintainer builds.
-- Blood core for responsive grid sizing, linked automatically by Cargo.
-
+- Blood core for responsive grid sizing, search ranking, and result navigation, linked automatically by Cargo.
 - Store hosts, groups and library entries in local SQLite. Add manual encrypted iCloud Drive snapshots and conflict checks when merging additions.
-- Open SSH in macOS Terminal after confirmation. Keep simulated panes and a separate `--demo` mode.
 - Open a searchable New Tab with +, ⌘T or ⌘K. Reveal host editing on hover or focus. Refresh the Dock icon and dashboard screenshot.
+- Embedded terminal tabs using the system OpenSSH client in a native PTY, with splits, scrollback, resize, Unicode, bracketed paste, paste review, reconnect, and clean child cleanup.
+- SFTP and loopback local, remote, and dynamic forwarding handoffs from a session.
+- Reusable password and private-key credentials in macOS Keychain, private-key file import with optional passphrase, validation, and a host credential picker.
+- Short-lived per-session `ssh-agent` for encrypted keys and a one-shot permission-restricted `SSH_ASKPASS` helper for passwords.
+- Optional passphrase encryption for the local vault with lock and unlock.
+- “Sync keys and identities” for encrypted snapshots, on by default, with a local-Keychain-only option, Keychain restore on import, and rollback on save failure.
+- Revision-checked parameterized SQLite writes through `rusqlite`, with rollback when persistence fails.
 
 ### Changed
 
 - Move preferences and About into a native Settings window. Add compact vault views, a host details drawer, snippet packages, and a connection preview.
-
 - Use the lowercase name `matrix` throughout the app and macOS distribution.
 - Apply Raycast-inspired dark surfaces, inset card edges, circular icon backgrounds, and neutral primary buttons. Keep SF Pro, OpenMono, and green indicators.
+- Use stable host and session IDs, immutable session destinations, and inherited OpenSSH ports instead of forcing port 22.
+- Make demo mode the only place for simulated terminal previews; real sessions show process state rather than claiming a verified connection.
 
 ### Fixed
 
 - The digital rain fills the macOS Dock icon without an inset frame.
+- Host and password edits preserve drafts and roll back in-memory state when storage fails.
+- Preserve credential links and merge additions without overwriting local hosts, groups, entries, or Keychain items.
