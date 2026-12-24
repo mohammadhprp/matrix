@@ -1,0 +1,5 @@
+Package {
+    name: "matrix"
+    src: "src/core"
+    ffi: Ffi { symbols: ["matrix_*"] }
+}

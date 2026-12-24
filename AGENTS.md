@@ -14,6 +14,8 @@ Read `README.md` for current behavior and `GLOSSARY.md` for the product directio
 | Preview state, navigation, and shortcuts | `src/app.rs` |
 | Theme, tabs, sidebar, and terminal panes | `src/ui.rs` |
 | Host dashboard, groups, and editor | `src/hosts.rs` |
+| Blood layout logic and Rust bindings | `src/core/` |
+| Blood static library build | `package.blood`, `build.rs` |
 | Outline icons | `src/icons.rs` |
 | Behavior tests | `src/tests.rs` |
 | Local macOS bundle | `scripts/package.sh` |
@@ -26,6 +28,8 @@ Read `README.md` for current behavior and `GLOSSARY.md` for the product directio
 - Keep builds reproducible with the pinned Rust toolchain, Rune revision, and `Cargo.lock`. Preserve the font license when packaging.
 
 ## Verification and commits
+
+Use Blood 0.0.22. Run `blood check`, `blood lint`, and `blood test` for core changes. Keep exported symbols under `matrix_*` and check Rust declarations against the generated `matrix.h`.
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`. For UI changes, run `cargo run --locked` and check the flows in `CONTRIBUTING.md`. For packaging changes, run `bash scripts/package.sh` on macOS.
 

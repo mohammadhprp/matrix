@@ -15,6 +15,9 @@ Use the pinned toolchain and `cargo run --locked` for local development. See [AG
 Before opening a pull request, run:
 
 ```sh
+blood check
+blood lint
+blood test
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

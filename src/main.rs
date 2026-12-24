@@ -1,4 +1,5 @@
 mod app;
+mod core;
 mod hosts;
 mod icons;
 #[cfg(test)]

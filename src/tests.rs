@@ -2,6 +2,12 @@ use crate::app::{Editor, State, Tab};
 use rune::TextEdit;
 
 #[test]
+fn grid_uses_whole_available_points() {
+    assert_eq!(crate::core::columns(565.9), 1);
+    assert_eq!(crate::core::columns(566.), 2);
+}
+
+#[test]
 fn search_matches_display_name_username_and_address() {
     let s = State::new();
     let host = &s.hosts[0];

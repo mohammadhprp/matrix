@@ -1,0 +1,14 @@
+namespace matrix
+
+test "a narrow drawer layout still has one column" {
+    assert columns(0) == 1
+    assert columns(250) == 1
+    assert columns(278) == 1
+}
+
+test "additional columns require room for the gap" {
+    assert columns(565) == 1
+    assert columns(566) == 2
+    assert columns(853) == 2
+    assert columns(854) == 3
+}

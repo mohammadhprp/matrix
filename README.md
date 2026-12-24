@@ -2,7 +2,7 @@
 
 # Matrix
 
-A native, keyboard-first SSH client in development with Rust and [Rune](https://github.com/anomalyco/rune). macOS comes first, with Linux and Windows planned.
+A native, keyboard-first SSH client in development with Rust, [Blood](https://github.com/anomalyco/blood), and [Rune](https://github.com/anomalyco/rune). macOS comes first, with Linux and Windows planned.
 
 ![Matrix Hosts dashboard on macOS](assets/hosts.png)
 
@@ -14,7 +14,7 @@ All changes disappear when you quit. Connection indicators are simulated. SSH, q
 
 ## Run on macOS
 
-Install [rustup](https://rustup.rs/) and Xcode Command Line Tools, then run:
+Install [rustup](https://rustup.rs/), [Blood 0.0.22](https://github.com/anomalyco/blood), and Xcode Command Line Tools. Make sure `blood --version` works in your shell. Cargo builds and links the Blood core automatically.
 
 ```sh
 git clone https://github.com/mohammadhprp/matrix.git

@@ -147,7 +147,7 @@ fn results(s: &State, width: f32) -> El {
     let columns = if s.list {
         1
     } else {
-        ((width + 10.) / 288.).floor().max(1.) as usize
+        crate::core::columns(width)
     };
     let mut body = col()
         .grow(1.)

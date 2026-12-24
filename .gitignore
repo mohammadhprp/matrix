@@ -1,4 +1,6 @@
 /target/
+/.blood/
+/.build/
 /dist/
 .DS_Store
 .env*

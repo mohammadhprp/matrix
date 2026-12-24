@@ -123,7 +123,8 @@ Use a versioned, portable encrypted format with Argon2id and XChaCha20-Poly1305.
 
 ## Technology
 
-- **Language** — Rust
+- **Languages** — Rust for the native application and [Blood](https://github.com/anomalyco/blood) for core logic
+- **Build** — Cargo compiles the Blood core as a static library and links it into the Rust application
 - **UI framework** — [Rune](https://github.com/anomalyco/rune)
 - **Terminal font** — OpenMono
 - **Interface font** — SF Pro
