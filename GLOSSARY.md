@@ -1,6 +1,6 @@
-# Matrix
+# matrix
 
-A native, cross-platform SSH client for developers and engineers. Matrix combines the usability of Termius, the minimalist aesthetic of OpenCode, and the visual identity of The Matrix.
+A native, cross-platform SSH client for developers and engineers. The app combines the usability of Termius, the dark surfaces of Raycast, and the digital rain of The Matrix. Write the app name as **matrix** in the interface, documentation, and distribution files.
 
 Fast, private, keyboard-first, and free from mandatory accounts or subscriptions.
 
@@ -16,7 +16,7 @@ Fast, private, keyboard-first, and free from mandatory accounts or subscriptions
 
 **Design direction**
 
-Follow the layout and interaction patterns of Termius with the monochromatic visual language of [OpenCode](https://opencode.ai/brand).
+Follow the layout and interaction patterns of Termius. Adapt Raycast’s near-black canvas, hairline borders, inset highlights, and rounded controls to a compact native desktop window. Keep the existing green digital rain, SF Pro interface, and OpenMono terminal.
 
 The interface should feel like a native macOS developer tool. Clean, compact, quiet, and precise. Avoid exaggerated cyberpunk aesthetics.
 
@@ -24,20 +24,32 @@ The interface should feel like a native macOS developer tool. Clean, compact, qu
 
 | Color | Hex | Usage |
 |---|---|---|
-| Void | `#0A0A0A` | Terminal background |
-| Carbon | `#141414` | Main background |
-| Graphite | `#1F1F1F` | Sidebar and cards |
-| Elevated | `#292929` | Hover states |
-| Border | `#343434` | Dividers and outlines |
-| Muted | `#4B4B4B` | Inactive elements |
-| Silver | `#AEAEAE` | Secondary text |
-| White | `#EEEEEE` | Primary text |
+| Void Black | `#040506` | Main canvas and terminal background |
+| Ink | `#07080A` | Title bar, sidebar, cards, and editor drawer |
+| Obsidian | `#111214` | Recessed fields, secondary actions, and card hover |
+| Graphite | `#1B1C1E` | Selected navigation, badges, and icon backgrounds |
+| Slate | `#2F3031` | Dividers and secondary button outlines |
+| Border | `#363739` | Card, tab, and input outlines |
+| Iron | `#454647` | Text and icons on light buttons; hovered card outlines |
+| Smoke | `#6A6B6C` | Inactive indicators |
+| Ash | `#9C9C9D` | Secondary text, inactive labels, and placeholders |
+| Mist | `#E6E6E6` | Primary button fill and high-contrast icons |
+| Pure White | `#FFFFFF` | Headings, primary text, and active labels |
 | Matrix Green | `#00FF66` | Logo and terminal cursor |
 | Active Green | `#4ADE80` | Connected states |
 | Amber | `#FBBF24` | Warnings |
 | Red | `#F87171` | Errors and disconnections |
 
-Keep the interface predominantly monochrome. Use green sparingly to highlight meaningful states.
+Green is the only brand accent. Reserve amber and red for warnings and failures. Keep action buttons neutral.
+
+## Spacing and surfaces
+
+- Start with an 8px spacing unit. Use 24px dashboard margins, 16px card insets, 12px grid gaps, and 8px between related controls.
+- Give grid cards a 16px radius, a 1px outline, a white 5% inset highlight along the top, and a black 20% inset shade along the bottom. Keep the edges crisp and omit floating drop shadows.
+- Use 8px corners for buttons, tabs, navigation rows, list rows, and input fields. Use 6px corners for small count and shortcut badges.
+- Place operating system glyphs in circular Graphite backgrounds. Keep connection indicators separate from the icon.
+- Use Mist with Iron text for New Host and Save. Use Obsidian with a Slate outline for secondary actions. Lighten the surface or edge on hover.
+- Keep navigation integrated into the window. Reserve the full-bleed digital rain artwork for the app icon.
 
 ## Typography
 
@@ -89,7 +101,7 @@ Follow the attached Termius reference closely.
 - Host cards with operating system icon, display name, username, and connection status.
 - Right-side drawer for creating and editing hosts.
 
-Use subtle borders, 8px corner radii, consistent spacing, and restrained hover effects.
+Allow at least 278px per grid card where space permits. Recalculate the column count when the sidebar or editor changes width. Keep a single column in narrow spaces.
 
 ### Terminal
 
@@ -106,7 +118,7 @@ A distraction-free terminal experience with OpenMono typography and a near-black
 
 ## Vault and privacy
 
-Matrix should be local-first and work entirely offline except when connecting to servers or synchronizing data.
+The app should be local-first and work entirely offline except when connecting to servers or synchronizing data.
 
 Offer two storage modes.
 
@@ -143,4 +155,4 @@ Use a versioned, portable encrypted format with Argon2id and XChaCha20-Poly1305.
 - No mandatory cloud services.
 - No telemetry by default.
 
-**Termius for usability. OpenCode for aesthetics. The Matrix for identity.**
+**Termius for usability. Raycast for surfaces. The Matrix for identity.**

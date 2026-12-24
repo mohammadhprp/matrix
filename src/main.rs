@@ -15,7 +15,7 @@ fn main() {
         fonts: &[include_bytes!("../assets/fonts/OpenMono-Regular.ttf")],
         families: ("system-ui", "OpenMono"),
         on_key: Some(app::key),
-        ..AppSpec::new("Matrix", (1160., 740.), State::new, ui::view)
+        ..AppSpec::new("matrix", (1160., 740.), State::new, ui::view)
     })
     .titlebar(Titlebar::new(46.))
     .run();

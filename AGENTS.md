@@ -1,10 +1,10 @@
-# Working on Matrix
+# Working on matrix
 
 These instructions apply throughout the repository.
 
 ## Scope
 
-Read `README.md` for current behavior and `GLOSSARY.md` for the product direction. Matrix is a native Rust and Rune SSH client, starting on macOS. The current milestone is an interactive layout preview. Keep sample data in memory and label simulated sessions clearly. Only add networking, shell execution, credential handling, or persistent storage when explicitly requested.
+Read `README.md` for current behavior and `GLOSSARY.md` for the product direction. Use lowercase `matrix` for the app name and distribution files. This native Rust, Blood, and Rune SSH client starts on macOS. The current milestone is an interactive layout preview. Keep sample data in memory and label simulated sessions clearly. Only add networking, shell execution, credential handling, or persistent storage when explicitly requested.
 
 ## Code map
 

@@ -7,8 +7,8 @@ test "a narrow drawer layout still has one column" {
 }
 
 test "additional columns require room for the gap" {
-    assert columns(565) == 1
-    assert columns(566) == 2
-    assert columns(853) == 2
-    assert columns(854) == 3
+    assert columns(567) == 1
+    assert columns(568) == 2
+    assert columns(857) == 2
+    assert columns(858) == 3
 }

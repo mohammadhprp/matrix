@@ -1,8 +1,8 @@
 namespace matrix
 
-// Each card needs 278 points, with 10 points between adjacent cards.
+// Each card needs 278 points, with 12 points between adjacent cards.
 @export("matrix_columns")
 pub fn columns(width: u64) -> u64 {
     if width < 278 { return 1 }
-    1 + (width - 278) / 288
+    1 + (width - 278) / 290
 }

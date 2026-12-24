@@ -8,12 +8,40 @@ use rune::{Color, Cx, El, Icon, TextStyle, col, el, icon, row, text};
 pub fn color(hex: u32) -> Color {
     Color::srgb(hex)
 }
-pub const BG: u32 = 0x141414;
-pub const PANEL: u32 = 0x1f1f1f;
-pub const HOVER: u32 = 0x292929;
-pub const BORDER: u32 = 0x343434;
-pub const SILVER: u32 = 0xaeaeae;
-pub const WHITE: u32 = 0xeeeeee;
+pub const BG: u32 = 0x040506;
+pub const PANEL: u32 = 0x07080a;
+pub const WELL: u32 = 0x111214;
+pub const GRAPHITE: u32 = 0x1b1c1e;
+pub const SLATE: u32 = 0x2f3031;
+pub const BORDER: u32 = 0x363739;
+pub const IRON: u32 = 0x454647;
+pub const SMOKE: u32 = 0x6a6b6c;
+pub const SILVER: u32 = 0x9c9c9d;
+pub const MIST: u32 = 0xe6e6e6;
+pub const WHITE: u32 = 0xffffff;
+
+pub fn badge(value: &str) -> El {
+    row()
+        .h(20.)
+        .px(6.)
+        .center()
+        .radius(6.)
+        .fill(color(GRAPHITE))
+        .child(meta(value).color(color(MIST)))
+}
+
+pub fn primary() -> El {
+    row()
+        .role("button")
+        .focusable(true)
+        .h(32.)
+        .px(12.)
+        .gap(8.)
+        .center()
+        .radius(8.)
+        .fill(color(MIST))
+        .hover_fill(color(WHITE))
+}
 
 pub fn label(value: &str) -> El {
     text(value.to_owned())
@@ -40,14 +68,14 @@ pub fn button(name: &str, glyph: &'static Icon) -> El {
         .focusable(true)
         .size(28., 28.)
         .center()
-        .radius(6.)
-        .hover_fill(color(BORDER))
+        .radius(8.)
+        .hover_fill(color(GRAPHITE))
         .child(icon(glyph, 16.).color(color(SILVER)))
 }
 pub fn dot(active: bool) -> El {
     el().size(7., 7.)
         .radius(4.)
-        .fill(color(if active { 0x4ade80 } else { 0x4b4b4b }))
+        .fill(color(if active { 0x4ade80 } else { SMOKE }))
 }
 
 const NAV: [(&str, &Icon); 8] = [
@@ -66,21 +94,21 @@ fn sidebar(s: &State) -> El {
         .w(200.)
         .h_full()
         .fill(color(PANEL))
-        .px(10.)
-        .py(10.)
-        .gap(3.)
-        .border_sides([0., 1., 0., 0.], color(BORDER))
+        .px(8.)
+        .py(12.)
+        .gap(4.)
+        .border_sides([0., 1., 0., 0.], color(SLATE))
         .child(
             row()
                 .h(54.)
                 .items_center()
-                .gap(10.)
+                .gap(8.)
                 .px(8.)
                 .child(el().size(34., 34.).pixels(&s.logo))
                 .child(
                     col()
                         .gap(2.)
-                        .child(title("Matrix"))
+                        .child(title("matrix"))
                         .child(meta("Local Vault")),
                 ),
         )
@@ -94,16 +122,16 @@ fn sidebar(s: &State) -> El {
             row()
                 .h(34.)
                 .items_center()
-                .gap(10.)
-                .px(10.)
-                .radius(7.)
+                .gap(12.)
+                .px(12.)
+                .radius(8.)
                 .role("button")
                 .label(name)
                 .focusable(true)
-                .fill(color(if selected { BORDER } else { PANEL }))
-                .hover_fill(color(if selected { BORDER } else { HOVER }))
+                .fill(color(if selected { GRAPHITE } else { PANEL }))
+                .hover_fill(color(if selected { GRAPHITE } else { WELL }))
                 .child(icon(glyph, 16.).color(color(if selected { WHITE } else { SILVER })))
-                .child(label(name))
+                .child(label(name).color(color(if selected { WHITE } else { SILVER })))
                 .on_press(move |s: &mut State| {
                     s.page = i;
                     s.draft = None;
@@ -119,10 +147,11 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         .h(30.)
         .items_center()
         .gap(8.)
-        .px(10.)
-        .radius(7.)
-        .fill(color(if active { BORDER } else { PANEL }))
-        .hover_fill(color(BORDER))
+        .px(12.)
+        .radius(8.)
+        .fill(color(if active { GRAPHITE } else { PANEL }))
+        .border(1., color(if active { BORDER } else { PANEL }))
+        .hover_fill(color(GRAPHITE))
         .role("button")
         .label(name.to_owned())
         .focusable(true)
@@ -154,19 +183,19 @@ fn bar(s: &State, inset: f32) -> El {
         .scroll_x()
         .gap(4.)
         .items_center()
-        .child(tab(s, Tab::Vaults, "Vaults", &VAULT))
-        .child(tab(s, Tab::Sftp, "SFTP", &FOLDER));
+        .child(tab(s, Tab::Vaults, "Vaults", &VAULT).key("vaults-tab"))
+        .child(tab(s, Tab::Sftp, "SFTP", &FOLDER).key("sftp-tab"));
     for (i, name) in s.sessions.iter().enumerate() {
-        tabs = tabs.child(tab(s, Tab::Terminal(i), name, &TERMINAL));
+        tabs = tabs.child(tab(s, Tab::Terminal(i), name, &TERMINAL).key(format!("session-{i}")));
     }
     row()
         .h(46.)
-        .pl(inset + 10.)
-        .pr(14.)
+        .pl(inset + 12.)
+        .pr(16.)
         .gap(8.)
         .items_center()
         .fill(color(PANEL))
-        .border_sides([0., 0., 1., 0.], color(BORDER))
+        .border_sides([0., 0., 1., 0.], color(SLATE))
         .child(
             button("Toggle sidebar", &SIDEBAR).on_press(|s: &mut State| {
                 if s.tab != Tab::Vaults {
@@ -182,7 +211,7 @@ fn bar(s: &State, inset: f32) -> El {
             button("New terminal tab", &PLUS).on_press(|s: &mut State| s.terminal("Local".into())),
         )
         .child(space().h_full().min_w(20.).window_drag())
-        .child(meta("Layout preview"))
+        .child(badge("Layout preview"))
 }
 
 fn terminal(s: &State, name: &str) -> El {
@@ -194,7 +223,7 @@ fn terminal(s: &State, name: &str) -> El {
             .px(16.)
             .py(16.)
             .gap(12.)
-            .fill(color(0x0a0a0a))
+            .fill(color(BG))
             .child(meta("Terminal preview · No shell connected"))
             .child(
                 row()

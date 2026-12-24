@@ -3,8 +3,8 @@ use rune::TextEdit;
 
 #[test]
 fn grid_uses_whole_available_points() {
-    assert_eq!(crate::core::columns(565.9), 1);
-    assert_eq!(crate::core::columns(566.), 2);
+    assert_eq!(crate::core::columns(567.9), 1);
+    assert_eq!(crate::core::columns(568.), 2);
 }
 
 #[test]

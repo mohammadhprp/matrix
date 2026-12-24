@@ -5,32 +5,46 @@ use crate::{
 };
 use rune::{Align, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text_input};
 
-fn action(name: &str, glyph: &'static Icon, compact: bool) -> El {
-    let b = button(name, glyph)
-        .h(30.)
-        .fill(color(PANEL))
-        .border(1., color(BORDER))
-        .gap(6.);
-    if compact {
-        b.w(32.)
+fn action(name: &str, glyph: &'static Icon, compact: bool, filled: bool) -> El {
+    let b = if filled {
+        primary()
     } else {
-        b.w(42. + name.len() as f32 * 7.).child(label(name))
+        row()
+            .role("button")
+            .focusable(true)
+            .h(32.)
+            .px(12.)
+            .gap(8.)
+            .center()
+            .radius(8.)
+            .fill(color(WELL))
+            .border(1., color(SLATE))
+            .hover_fill(color(GRAPHITE))
+    };
+    let ink = color(if filled { IRON } else { MIST });
+    let b = b.label(name.to_owned()).child(icon(glyph, 16.).color(ink));
+    if compact {
+        b.px(0.).w(32.).help(name.to_owned())
+    } else {
+        b.child(label(name).color(ink))
     }
 }
 
 fn toolbar(s: &State, width: f32) -> El {
-    let compact = width < 490.;
+    let compact = width < 512.;
     row()
         .items_center()
         .gap(8.)
         .child(
-            action("New Host", &PLUS, compact).on_press(|s: &mut State| s.edit(Editor::Host(None))),
+            action("New Host", &PLUS, compact, true)
+                .on_press(|s: &mut State| s.edit(Editor::Host(None))),
         )
         .child(
-            action("New Group", &FOLDER, compact).on_press(|s: &mut State| s.edit(Editor::Group)),
+            action("New Group", &FOLDER, compact, false)
+                .on_press(|s: &mut State| s.edit(Editor::Group)),
         )
         .child(
-            action("Local Terminal", &TERMINAL, compact)
+            action("Local Terminal", &TERMINAL, compact, false)
                 .on_press(|s: &mut State| s.terminal("Local".into())),
         )
         .child(space())
@@ -39,28 +53,30 @@ fn toolbar(s: &State, width: f32) -> El {
                 .px(2.)
                 .py(2.)
                 .radius(8.)
-                .fill(color(PANEL))
+                .fill(color(WELL))
+                .border(1., color(SLATE))
                 .child(
                     button("Grid view", &GRID)
-                        .fill(color(if s.list { PANEL } else { BORDER }))
+                        .fill(color(if s.list { WELL } else { SLATE }))
                         .on_press(|s: &mut State| s.list = false),
                 )
                 .child(
                     button("List view", &LIST)
-                        .fill(color(if s.list { BORDER } else { PANEL }))
+                        .fill(color(if s.list { SLATE } else { WELL }))
                         .on_press(|s: &mut State| s.list = true),
                 ),
         )
 }
 
 fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
-    let cell = (width - 10. * (columns - 1) as f32) / columns as f32;
-    let mut grid = col().gap(10.);
-    let mut line = row().gap(10.);
+    let gap = 12.;
+    let cell = (width - gap * (columns - 1) as f32) / columns as f32;
+    let mut grid = col().gap(gap);
+    let mut line = row().key("row-0").gap(gap);
     for (i, item) in items.into_iter().enumerate() {
         if i > 0 && i % columns == 0 {
             grid = grid.child(line);
-            line = row().gap(10.);
+            line = row().key(format!("row-{i}")).gap(gap);
         }
         line = line.child(item.w(cell));
     }
@@ -68,14 +84,27 @@ fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
 }
 
 fn card(name: &str) -> El {
+    let edge = |y, color| rune::Shadow {
+        x: 0.,
+        y,
+        blur: 0.,
+        spread: 0.,
+        color,
+        inset: true,
+    };
     row()
         .items_center()
-        .gap(10.)
-        .px(12.)
-        .radius(8.)
+        .gap(12.)
+        .px(16.)
+        .radius(16.)
         .fill(color(PANEL))
+        .box_shadows_slice(&[
+            edge(1., color(WHITE).alpha(0.05)),
+            edge(-1., color(0).alpha(0.2)),
+        ])
         .border(1., color(BORDER))
-        .hover_fill(color(HOVER))
+        .hover_border(color(IRON))
+        .hover_fill(color(WELL))
         .role("button")
         .label(name.to_owned())
         .focusable(true)
@@ -101,13 +130,15 @@ fn host_card(s: &State, i: usize) -> El {
         col().gap(4.)
     };
     card(&host.name)
-        .h(if s.list { 46. } else { 78. })
+        .key(format!("host-{i}"))
+        .h(if s.list { 48. } else { 88. })
+        .radius(if s.list { 8. } else { 16. })
         .child(
-            el().size(32., 32.)
+            el().size(36., 36.)
                 .center()
-                .radius(8.)
-                .fill(color(BORDER))
-                .child(icon(glyph, 21.).color(color(WHITE)))
+                .radius(18.)
+                .fill(color(GRAPHITE))
+                .child(icon(glyph, 21.).color(color(MIST)))
                 .help(host.os),
         )
         .child(
@@ -117,7 +148,7 @@ fn host_card(s: &State, i: usize) -> El {
                 .child(
                     row()
                         .items_center()
-                        .gap(7.)
+                        .gap(8.)
                         .min_w(0.)
                         .shrink()
                         .child(label(&host.name).min_w(0.).shrink())
@@ -169,10 +200,12 @@ fn results(s: &State, width: f32) -> El {
             .map(|(i, name)| {
                 let count = s.hosts.iter().filter(|h| h.group == Some(i)).count();
                 card(name)
-                    .h(48.)
+                    .key(format!("group-{i}"))
+                    .h(56.)
+                    .radius(if s.list { 8. } else { 16. })
                     .child(icon(&FOLDER, 19.).color(color(SILVER)))
                     .child(label(name).min_w(0.).grow(1.))
-                    .child(meta(&count.to_string()))
+                    .child(badge(&count.to_string()))
                     .on_press(move |s: &mut State| {
                         s.group = Some(i);
                         s.query = TextEdit::new("")
@@ -181,9 +214,9 @@ fn results(s: &State, width: f32) -> El {
             .collect();
         if !groups.is_empty() {
             body = body
-                .child(title("Groups"))
-                .child(grid(groups, columns, width))
-                .child(el().h(4.));
+                .child(title("Groups").key("groups-heading"))
+                .child(grid(groups, columns, width).key("group-grid"))
+                .child(el().key("group-space").h(4.));
         }
     }
     let cards: Vec<_> = s
@@ -196,10 +229,11 @@ fn results(s: &State, width: f32) -> El {
     let heading = s.group.map_or("Hosts", |i| s.groups[i].as_str());
     body = body.child(
         row()
+            .key("hosts-heading")
             .items_center()
             .gap(8.)
             .child(title(heading))
-            .child(meta(&cards.len().to_string()))
+            .child(badge(&cards.len().to_string()))
             .children(s.group.map(|_| {
                 button("Show all hosts", &CLOSE).on_press(|s: &mut State| s.group = None)
             })),
@@ -207,22 +241,22 @@ fn results(s: &State, width: f32) -> El {
     if cards.is_empty() {
         body.child(meta("No matching hosts"))
     } else {
-        body.child(grid(cards, columns, width))
+        body.child(grid(cards, columns, width).key("host-grid"))
     }
 }
 
 fn field(name: &'static str, get: fn(&mut Draft) -> &mut TextEdit, value: &TextEdit) -> El {
-    col().gap(6.).child(meta(name)).child(
+    col().gap(8.).child(meta(name)).child(
         text_input(value, TextStyle::new(13., 400.))
             .key(name)
             .label(name)
             .single_line()
             .align_y(Align::Center)
             .h(34.)
-            .px(10.)
-            .radius(7.)
+            .px(12.)
+            .radius(8.)
             .border(1., color(BORDER))
-            .fill(color(BG))
+            .fill(color(WELL))
             .color(color(WHITE))
             .on_edit(move |s: &mut State| get(s.draft.as_mut().unwrap())),
     )
@@ -237,8 +271,8 @@ fn drawer(d: &Draft) -> El {
     let mut panel = col()
         .w(286.)
         .h_full()
-        .px(18.)
-        .py(18.)
+        .px(16.)
+        .py(16.)
         .gap(16.)
         .fill(color(PANEL))
         .border_sides([0., 0., 0., 1.], color(BORDER))
@@ -259,28 +293,21 @@ fn drawer(d: &Draft) -> El {
         .child(space())
         .child(meta("Changes last for this preview only."))
         .child(
-            row()
-                .h(32.)
-                .center()
-                .radius(7.)
-                .fill(color(WHITE))
-                .hover_fill(color(SILVER))
-                .role("button")
-                .focusable(true)
+            primary()
                 .label("Save")
-                .child(label("Save").color(color(BG)))
+                .child(label("Save").color(color(IRON)))
                 .on_press(State::save),
         )
 }
 
 pub fn dashboard(s: &State, available: f32) -> El {
-    let width = available - 44. - if s.draft.is_some() { 286. } else { 0. };
+    let width = available - 48. - if s.draft.is_some() { 286. } else { 0. };
     let search = row()
-        .h(38.)
+        .h(40.)
         .px(12.)
         .items_center()
-        .gap(9.)
-        .fill(color(PANEL))
+        .gap(8.)
+        .fill(color(WELL))
         .radius(8.)
         .border(1., color(BORDER))
         .child(icon(&SEARCH, 17.).color(color(SILVER)))
@@ -297,7 +324,7 @@ pub fn dashboard(s: &State, available: f32) -> El {
                 .placeholder("Search or quick connect…", color(SILVER))
                 .on_edit(|s: &mut State| &mut s.query),
         )
-        .child(meta("⌘F"));
+        .child(badge("⌘F"));
     row()
         .grow(1.)
         .min_w(0.)
@@ -305,12 +332,12 @@ pub fn dashboard(s: &State, available: f32) -> El {
             col()
                 .grow(1.)
                 .min_w(0.)
-                .px(22.)
-                .py(22.)
-                .gap(14.)
+                .px(24.)
+                .py(24.)
+                .gap(16.)
                 .child(search)
                 .child(toolbar(s, width))
-                .child(el().h(1.).fill(color(BORDER)))
+                .child(el().h(1.).fill(color(SLATE)))
                 .child(results(s, width)),
         )
         .children(s.draft.as_ref().map(|d| drawer(d).key("drawer")))

@@ -1,10 +1,8 @@
-<img src="assets/logo.png" width="72" alt="">
-
-# Matrix
+# matrix
 
 A native, keyboard-first SSH client in development with Rust, [Blood](https://github.com/anomalyco/blood), and [Rune](https://github.com/anomalyco/rune). macOS comes first, with Linux and Windows planned.
 
-![Matrix Hosts dashboard on macOS](assets/hosts.png)
+![matrix Hosts dashboard on macOS](assets/hosts.png)
 
 ## Layout preview
 
@@ -22,13 +20,13 @@ cd matrix
 cargo run --locked
 ```
 
-Run `bash scripts/package.sh` to build `dist/Matrix.app`, a drag-to-install DMG, a ZIP, and SHA-256 checksums. The macOS app is ad hoc signed and has not been notarized.
+Run `bash scripts/package.sh` to build `dist/matrix.app`, a drag-to-install DMG, a ZIP, and SHA-256 checksums. The macOS app is ad hoc signed and has not been notarized.
 
-Maintainer builds also include `Matrix.zip.sig` when the Matrix signing key is available. Verify the archive from the repository root:
+Maintainer builds also include `matrix.zip.sig` when the matrix signing key is available. Verify the archive from the repository root:
 
 ```sh
 ssh-keygen -Y verify -f assets/update-signers -I matrix -n matrix-update \
-  -s dist/Matrix.zip.sig < dist/Matrix.zip
+  -s dist/matrix.zip.sig < dist/matrix.zip
 ```
 
 | Shortcut | Action |
