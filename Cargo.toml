@@ -1,0 +1,17 @@
+[package]
+name = "matrix"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A native, keyboard-first SSH client for developers and engineers."
+license = "MIT"
+repository = "https://github.com/mohammadhprp/matrix"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "22b484a2f18bfcabee83166f44f3e084381db019" }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
