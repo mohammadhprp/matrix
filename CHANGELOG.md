@@ -11,3 +11,7 @@
 - Blood core for responsive grid sizing, linked automatically by Cargo.
 
 The preview uses simulated sessions. It does not open network connections, run commands, or persist vault data.
+
+### Fixed
+
+- The digital rain fills the macOS Dock icon without an inset frame.

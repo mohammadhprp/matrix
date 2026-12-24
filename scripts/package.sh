@@ -16,7 +16,7 @@ for size in 16 32 128 256 512; do
     suffix=""
     if [[ $scale == 2 ]]; then suffix="@2x"; fi
     pixels=$((size * scale))
-    sips -z "$pixels" "$pixels" assets/logo.png --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
+    sips -z "$pixels" "$pixels" assets/app-icon.png --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
   done
 done
 iconutil -c icns "$icons" -o "$contents/Resources/Matrix.icns"
