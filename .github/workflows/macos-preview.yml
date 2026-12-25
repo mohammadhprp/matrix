@@ -82,7 +82,7 @@ jobs:
           trap 'hdiutil detach "$mount" || true; rmdir "$mount" || true' EXIT
           test -x "$mount/matrix.app/Contents/MacOS/matrix"
           codesign --verify --strict "$mount/matrix.app"
-          lipo -verify_arch arm64 "$mount/matrix.app/Contents/MacOS/matrix"
+          lipo "$mount/matrix.app/Contents/MacOS/matrix" -verify_arch arm64
           echo 'This is an ad-hoc signed personal preview, not a notarized public release.' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
