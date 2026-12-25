@@ -23,3 +23,13 @@ Goal: replace Termius for personal macOS administration, not reproduce its team 
 5. **Not required for the initial personal desktop replacement:** team vault sharing, collaborative terminal, serial/Telnet, and mobile clients. Add only if the workflow actually requires them.
 
 Retain Termius until the first two priorities pass using representative disposable fixtures and a normal workday. A green build or demo does not validate Keychain, a real remote host, iCloud, or a notarized Mac package.
+
+
+## First workday migration
+
+- Keep Termius installed with its vault untouched. Create an independent backup before editing or migrating credentials.
+- Download the latest successful [macOS preview artifact](https://github.com/mohammadhprp/matrix/actions/workflows/macos-preview.yml) on an Apple Silicon Mac running macOS 15 or newer. Unzip the Actions artifact, verify the DMG with `shasum -a 256 -c matrix.dmg.sha256`, and install the app. The preview is ad-hoc signed; it is not notarized. If macOS blocks it, use the local source build described in the README rather than weakening Gatekeeper.
+- Import local OpenSSH aliases using the download icon on Hosts. The importer never copies private keys, passwords, or evaluates directives. Check your imported destinations and independently verify unfamiliar host fingerprints.
+- Add hosts and credentials that only exist in Termius manually. Do not remove or overwrite anything in Termius during migration. Use a disposable or low-risk host for the first connection, then exercise reconnect, split, a small upload/download, and a loopback tunnel if you use one.
+- Enable vault encryption with a unique passphrase, publish an encrypted snapshot, and verify restore separately before relying on it. Encrypted snapshot sync remains addition-only.
+- Keep a terminal or Termius fallback during the first workday, especially for large or interrupted SFTP transfers. Move your actual daily workflow once SSH, credentials and recovery pass on your Mac.

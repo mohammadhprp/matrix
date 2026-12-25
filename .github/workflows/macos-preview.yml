@@ -1,0 +1,89 @@
+name: macOS preview
+
+# Run once when this workflow is introduced or changed, and on explicit demand.
+# Matrix is public: the standard macos-15 runner has free compute.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matrix-macos-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Blood compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-macos-arm64.tar.gz \
+            --output "$archive"
+          echo "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4  $archive" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          compiler=$(find "$RUNNER_TEMP/blood" -type f -name blood -print -quit)
+          test -n "$compiler"
+          echo "$(dirname "$compiler")" >> "$GITHUB_PATH"
+
+      - name: Check Blood and Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          blood check
+          blood lint
+          blood test
+          cargo fmt --check
+          cargo clippy --locked --release --all-targets -- -D warnings
+
+      - name: Run tests with a disposable macOS Keychain
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/matrix-fixture.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          trap 'security delete-keychain "$keychain" || true' EXIT
+          security default-keychain -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          MATRIX_TEST_KEYCHAIN=1 cargo test --locked --release
+
+      - name: Build and verify installable DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/package.sh
+          test -f dist/matrix.dmg
+          (cd dist && shasum -a 256 -c matrix.dmg.sha256)
+          codesign --verify --strict --verbose=2 dist/matrix.app
+          hdiutil verify dist/matrix.dmg
+          file dist/matrix.app/Contents/MacOS/matrix
+          echo 'This is an ad-hoc signed personal preview, not a notarized public release.' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: matrix-macos-arm64-preview
+          path: |
+            dist/matrix.dmg
+            dist/matrix.dmg.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

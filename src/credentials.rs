@@ -1461,6 +1461,39 @@ fn core_columns(width: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn disposable_keychain_round_trip() {
+        // Opt-in only: the macOS preview job uses an isolated, disposable keychain.
+        if std::env::var("MATRIX_TEST_KEYCHAIN").as_deref() != Ok("1") {
+            return;
+        }
+        struct Cleanup(u64);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = remove(self.0);
+            }
+        }
+        let id = crate::storage::id();
+        let _cleanup = Cleanup(id);
+        let original = Secret {
+            password: "synthetic-fixture-secret".into(),
+            private_key: String::new(),
+            public_key: String::new(),
+        };
+        write(id, &original).unwrap();
+        assert!(read(id).unwrap() == original);
+        let rotated = Secret {
+            password: "synthetic-fixture-rotated".into(),
+            private_key: String::new(),
+            public_key: String::new(),
+        };
+        write(id, &rotated).unwrap();
+        assert!(read(id).unwrap() == rotated);
+        remove(id).unwrap();
+        assert!(read(id).is_err());
+    }
+
     #[test]
     fn public_import_is_independent_of_private_key_and_matches_payload() {
         let public = "ssh-ed25519 AAAAFixture old";

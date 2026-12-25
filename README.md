@@ -23,7 +23,9 @@ A native, keyboard-first SSH client for macOS built with Rust, [Blood](https://g
 
 ## Run on macOS
 
-Install Xcode Command Line Tools, rustup, and Blood 0.0.22.
+For an Apple Silicon Mac on macOS 15+, see the [macOS preview build](https://github.com/mohammadhprp/matrix/actions/workflows/macos-preview.yml) and [migration checklist](docs/termius-replacement.md#first-workday-migration). Preview artifacts are ad-hoc signed, not notarized.
+
+To build locally, install Xcode Command Line Tools, rustup, and Blood 0.0.22.
 
 ```sh
 cargo run --locked
