@@ -1,5 +1,5 @@
 use crate::{
-    app::{Draft, Editor, State},
+    app::{Draft, Editor, State, split_tags},
     icons::*,
     ui::*,
 };
@@ -27,6 +27,40 @@ pub fn action(name: &str, glyph: &'static Icon, compact: bool, filled: bool) -> 
         b.px(0.).w(32.).help(name.to_owned())
     } else {
         b.child(label(name).color(ink))
+    }
+}
+
+pub fn host_style(os: &str) -> (&'static Icon, u32) {
+    let os = os.to_ascii_lowercase();
+    if os.contains("debian") {
+        (&DEBIAN, 0xb52451)
+    } else if os.contains("mac") || os.contains("apple") || os.contains("darwin") {
+        (&MAC, 0x434554)
+    } else if os.contains("freebsd") || os.contains("bsd") {
+        (&FREEBSD, 0xa31d33)
+    } else if os.contains("windows") {
+        (&WINDOWS, 0x2a6bb8)
+    } else if os.contains("generic") {
+        (&HOST, 0x214569)
+    } else {
+        (&UBUNTU, 0xe95420)
+    }
+}
+
+pub fn os_label(os: &str) -> &'static str {
+    let os = os.to_ascii_lowercase();
+    if os.contains("debian") {
+        "Debian"
+    } else if os.contains("mac") || os.contains("apple") || os.contains("darwin") {
+        "macOS"
+    } else if os.contains("freebsd") || os.contains("bsd") {
+        "FreeBSD"
+    } else if os.contains("windows") {
+        "Windows"
+    } else if os.contains("generic") {
+        "Generic"
+    } else {
+        "Ubuntu"
     }
 }
 
@@ -87,6 +121,7 @@ pub fn tile(glyph: &'static Icon, tint: u32) -> El {
         .fill(color(tint))
         .child(icon(glyph, 20.).color(color(WHITE)))
 }
+
 pub fn card(name: &str) -> El {
     let edge = |y, color| rune::Shadow {
         x: 0.,
@@ -115,23 +150,25 @@ pub fn card(name: &str) -> El {
         .focusable(true)
 }
 
+pub fn host_subtitle(host: &crate::app::Host) -> String {
+    let mut parts = vec!["ssh".to_string()];
+    if !host.user.trim().is_empty() {
+        parts.push(host.user.trim().to_string())
+    }
+    for tag in split_tags(&host.tags) {
+        parts.push(tag)
+    }
+    parts.join(", ")
+}
+
 fn host_card(s: &State, i: usize) -> El {
     let host = &s.hosts[i];
-    let (glyph, tint) = match host.os.as_str() {
-        "Ubuntu" => (&UBUNTU, 0xc95120),
-        "Debian" => (&DEBIAN, 0xb52451),
-        "macOS" => (&MAC, 0x434554),
-        _ => (&HOST, 0x214569),
-    };
+    let (glyph, tint) = host_style(&host.os);
     let active = s
         .sessions
         .iter()
         .any(|v| v.host == Some(host.id) && v.panes.iter().any(|p| p.exit().is_none()));
-    let detail = match (host.user.is_empty(), host.address.is_empty()) {
-        (_, true) => host.user.clone(),
-        (true, _) => host.address.clone(),
-        _ => format!("{}@{}", host.user, host.address),
-    };
+    let detail = host_subtitle(host);
     let details = if s.list {
         row().items_center().gap(16.)
     } else {
@@ -141,7 +178,7 @@ fn host_card(s: &State, i: usize) -> El {
         .key(format!("host-{i}"))
         .hover_group_focus()
         .border(1.,color(if matches!(s.draft.as_ref().map(|d|&d.editor),Some(Editor::Host(Some(index))) if *index==i){0x4ade80}else{GRAPHITE}))
-        .child(tile(glyph,tint).help(host.os.clone()))
+        .child(tile(glyph,tint).help(os_label(&host.os)))
         .child(
             details
                 .min_w(0.)
@@ -153,19 +190,16 @@ fn host_card(s: &State, i: usize) -> El {
                         .min_w(0.)
                         .shrink()
                         .child(label(&host.name).min_w(0.).shrink())
-                        .children(active.then(||badge("Open").key("open"))),
+                        .children(active.then(|| badge("Open").key("open"))),
                 )
-                .child(
-                    meta(&detail)
-                        .font(TextStyle::new(12., 400.).mono())
-                        .min_w(0.)
-                        .shrink(),
-                ),
+                .child(meta(&detail).min_w(0.).shrink()),
         )
         .child(
-            button("Edit host", &EDIT).group_opacity(0.,1.).on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
+            button("Edit host", &EDIT)
+                .group_opacity(0., 1.)
+                .on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
         )
-        .on_press(move |s: &mut State|s.open_host(i,crate::ssh::Service::Ssh))
+        .on_press(move |s: &mut State| s.open_host(i, crate::ssh::Service::Ssh))
 }
 
 fn results(s: &State, width: f32) -> El {
@@ -252,13 +286,236 @@ fn field(name: &'static str, get: fn(&mut Draft) -> &mut TextEdit, value: &TextE
             .label(name)
             .single_line()
             .align_y(Align::Center)
-            .h(34.)
+            .h(36.)
             .px(12.)
             .radius(8.)
             .border(1., color(BORDER))
             .fill(color(WELL))
             .color(color(WHITE))
             .on_edit(move |s: &mut State| get(s.draft.as_mut().unwrap())),
+    )
+}
+
+fn dropdown_trigger(d: &Draft, key: &'static str, value: String, open: bool) -> El {
+    row()
+        .key(format!("{key}-row"))
+        .role("button")
+        .focusable(true)
+        .label(format!("{key} {value}"))
+        .h(36.)
+        .items_center()
+        .gap(8.)
+        .px(10.)
+        .radius(8.)
+        .fill(color(WELL))
+        .border(1., color(if open { SLATE } else { BORDER }))
+        .hover_fill(color(GRAPHITE))
+        .children((key == "os").then(|| {
+            let (glyph, tint) = host_style(&d.os);
+            el().size(20., 20.)
+                .center()
+                .radius(5.)
+                .fill(color(tint))
+                .child(icon(glyph, 13.).color(color(WHITE)))
+        }))
+        .children((key == "group").then(|| icon(&GRID, 14.).color(color(SILVER))))
+        .child(label(&value).grow(1.).min_w(0.))
+        .child(icon(if open { &UP } else { &DOWN }, 14.).color(color(SILVER)))
+        .on_press(move |s: &mut State| {
+            if let Some(d) = &mut s.draft {
+                match key {
+                    "group" => {
+                        d.group_open = !d.group_open;
+                        d.os_open = false;
+                        d.picking = None;
+                    }
+                    "os" => {
+                        d.os_open = !d.os_open;
+                        d.group_open = false;
+                        d.picking = None;
+                    }
+                    _ => {}
+                }
+            }
+        })
+}
+
+fn group_menu(s: &State, d: &Draft) -> El {
+    let mut menu = col()
+        .key("group-menu")
+        .gap(2.)
+        .px(4.)
+        .py(4.)
+        .radius(8.)
+        .fill(color(PANEL))
+        .border(1., color(BORDER));
+    let mut options: Vec<(Option<usize>, &str)> = vec![(None, "No group")];
+    for (i, name) in s.groups.iter().enumerate() {
+        options.push((Some(i), name.as_str()))
+    }
+    for (index, name) in options {
+        let selected = d.group == index;
+        menu = menu.child(
+            row()
+                .key(format!("group-{index:?}"))
+                .role("button")
+                .label(name.to_owned())
+                .focusable(true)
+                .h(30.)
+                .items_center()
+                .gap(8.)
+                .px(8.)
+                .radius(6.)
+                .fill(color(if selected { GRAPHITE } else { PANEL }))
+                .hover_fill(color(GRAPHITE))
+                .child(icon(&GRID, 13.).color(color(SILVER)))
+                .child(label(name).grow(1.).min_w(0.))
+                .children(selected.then(|| icon(&CHECK, 13.).color(color(0x4ade80))))
+                .on_press(move |s: &mut State| {
+                    if let Some(d) = &mut s.draft {
+                        d.group = index;
+                        d.group_open = false;
+                    }
+                }),
+        )
+    }
+    menu
+}
+
+fn os_menu(s: &State, d: &Draft) -> El {
+    let _ = s;
+    let mut menu = col()
+        .key("os-menu")
+        .gap(2.)
+        .px(4.)
+        .py(4.)
+        .radius(8.)
+        .fill(color(PANEL))
+        .border(1., color(BORDER));
+    for name in ["Ubuntu", "Debian", "macOS", "FreeBSD", "Windows", "Generic"] {
+        let selected = os_label(&d.os) == name;
+        menu = menu.child(
+            row()
+                .key(format!("os-{name}"))
+                .role("button")
+                .label(name.to_owned())
+                .focusable(true)
+                .h(30.)
+                .items_center()
+                .gap(8.)
+                .px(8.)
+                .radius(6.)
+                .fill(color(if selected { GRAPHITE } else { PANEL }))
+                .hover_fill(color(GRAPHITE))
+                .child({
+                    let (glyph, tint) = host_style(name);
+                    el().size(18., 18.)
+                        .center()
+                        .radius(4.)
+                        .fill(color(tint))
+                        .child(icon(glyph, 12.).color(color(WHITE)))
+                })
+                .child(label(name).grow(1.).min_w(0.))
+                .children(selected.then(|| icon(&CHECK, 13.).color(color(0x4ade80))))
+                .on_press(move |s: &mut State| {
+                    if let Some(d) = &mut s.draft {
+                        d.os = name.into();
+                        d.os_touched = true;
+                        d.detected = false;
+                        d.os_open = false;
+                    }
+                }),
+        )
+    }
+    menu
+}
+
+fn tags_editor(d: &Draft) -> El {
+    let mut chips = row().gap(6.).items_center();
+    for (i, tag) in d.tags.iter().enumerate() {
+        let value = tag.clone();
+        chips = chips.child(
+            row()
+                .key(format!("tag-{i}-{}", tag))
+                .h(24.)
+                .px(8.)
+                .gap(4.)
+                .center()
+                .radius(6.)
+                .fill(color(GRAPHITE))
+                .child(label(tag))
+                .child(
+                    el().size(15., 15.)
+                        .center()
+                        .radius(4.)
+                        .role("button")
+                        .label(format!("Remove tag {tag}"))
+                        .focusable(true)
+                        .hover_fill(color(SLATE))
+                        .child(icon(&CLOSE, 10.).color(color(SILVER)))
+                        .on_press(move |s: &mut State| {
+                            if let Some(d) = &mut s.draft {
+                                d.tags.retain(|v| v != &value)
+                            }
+                        }),
+                ),
+        );
+    }
+    if d.tags.is_empty() {
+        chips = chips.child(meta("No tags"));
+    }
+    col().gap(6.).child(meta("Tags")).child(
+        col()
+            .key("tags-box")
+            .gap(8.)
+            .px(8.)
+            .py(8.)
+            .radius(8.)
+            .border(1., color(BORDER))
+            .fill(color(WELL))
+            .child(chips)
+            .child(
+                row()
+                    .items_center()
+                    .gap(6.)
+                    .child(
+                        text_input(&d.tag_input, TextStyle::new(12., 400.))
+                            .key("tag-input")
+                            .label("Add tag")
+                            .single_line()
+                            .align_y(Align::Center)
+                            .h(26.)
+                            .grow(1.)
+                            .min_w(0.)
+                            .color(color(WHITE))
+                            .placeholder("Add tag…", color(SILVER))
+                            .on_edit(|s: &mut State| {
+                                if s.draft
+                                    .as_ref()
+                                    .is_some_and(|d| d.tag_input.text.contains([',', ';']))
+                                    && let Some(d) = &mut s.draft
+                                {
+                                    d.commit_tag()
+                                }
+                                &mut s.draft.as_mut().unwrap().tag_input
+                            }),
+                    )
+                    .child(
+                        el().size(24., 24.)
+                            .center()
+                            .radius(6.)
+                            .role("button")
+                            .label("Add tag")
+                            .focusable(true)
+                            .hover_fill(color(GRAPHITE))
+                            .child(icon(&PLUS, 13.).color(color(SILVER)))
+                            .on_press(|s: &mut State| {
+                                if let Some(d) = &mut s.draft {
+                                    d.commit_tag()
+                                }
+                            }),
+                    ),
+            ),
     )
 }
 
@@ -269,11 +526,11 @@ fn drawer(s: &State, d: &Draft) -> El {
         Editor::Host(Some(_)) => "Host Details",
     };
     let mut panel = col()
-        .w(304.)
+        .w(348.)
         .h_full()
         .px(16.)
         .py(16.)
-        .gap(16.)
+        .gap(14.)
         .fill(color(PANEL))
         .border_sides([0., 0., 0., 1.], color(BORDER))
         .child(
@@ -281,7 +538,7 @@ fn drawer(s: &State, d: &Draft) -> El {
                 .items_center()
                 .child(title(heading))
                 .child(space())
-                .child(button("Cancel", &CLOSE).on_press(|s: &mut State| s.draft = None)),
+                .child(button("Close details", &CLOSE).on_press(|s: &mut State| s.draft = None)),
         );
     let section = || col().px(12.).py(12.).gap(10.).radius(12.).fill(color(WELL));
     let mut fields = col()
@@ -294,6 +551,8 @@ fn drawer(s: &State, d: &Draft) -> El {
         });
     let name = field("Name", |d| &mut d.name, &d.name);
     if matches!(d.editor, Editor::Host(_)) {
+        let group_name = d.group.map_or("No group", |i| s.groups[i].as_str());
+        let os = os_label(&d.os);
         fields = fields
             .child(
                 section().child(
@@ -312,44 +571,72 @@ fn drawer(s: &State, d: &Draft) -> El {
                     .child(title("General"))
                     .child(name)
                     .child(
-                        row()
-                            .role("button")
-                            .label("Change group")
-                            .focusable(true)
-                            .h(32.)
-                            .items_center()
-                            .gap(8.)
-                            .px(10.)
-                            .radius(8.)
-                            .border(1., color(BORDER))
-                            .hover_fill(color(GRAPHITE))
-                            .child(icon(&GRID, 14.).color(color(SILVER)))
-                            .child(
-                                label(d.group.map_or("No group", |i| &s.groups[i]))
-                                    .grow(1.)
-                                    .min_w(0.),
-                            )
-                            .child(icon(&DOWN, 14.).color(color(SILVER)))
-                            .on_press(|s: &mut State| {
-                                if let Some(d) = &mut s.draft {
-                                    d.group = Some(d.group.map_or(0, |i| i + 1))
-                                        .filter(|&i| i < s.groups.len())
-                                }
-                            }),
+                        col()
+                            .gap(6.)
+                            .child(meta("Group"))
+                            .child(dropdown_trigger(
+                                d,
+                                "group",
+                                group_name.into(),
+                                d.group_open,
+                            ))
+                            .children(d.group_open.then(|| group_menu(s, d))),
                     )
-                    .child(field("Tags", |d| &mut d.tags, &d.tags)),
+                    .child(
+                        col()
+                            .gap(6.)
+                            .child(meta("Operating system"))
+                            .child(dropdown_trigger(d, "os", os.into(), d.os_open))
+                            .children(d.os_open.then(|| os_menu(s, d)))
+                            .children(
+                                (!d.os_touched && d.detected)
+                                    .then(|| meta("Auto-detected · choose to override.")),
+                            )
+                            .children(
+                                (!d.os_touched && !d.detected)
+                                    .then(|| meta("Detected after first connection.")),
+                            )
+                            .children(
+                                d.os_touched
+                                    .then(|| meta("Manual selection · auto-detect off.")),
+                            ),
+                    )
+                    .child(tags_editor(d)),
             )
             .child(
                 section()
-                    .child(field(
-                        "SSH port · blank inherits config",
-                        |d| &mut d.port,
-                        &d.port,
-                    ))
+                    .child(title("SSH port"))
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(8.)
+                            .child(meta("SSH on"))
+                            .child(
+                                text_input(&d.port, TextStyle::new(13., 400.))
+                                    .key("Port")
+                                    .label("SSH port")
+                                    .single_line()
+                                    .align_y(Align::Center)
+                                    .h(34.)
+                                    .w(92.)
+                                    .px(10.)
+                                    .radius(8.)
+                                    .border(1., color(BORDER))
+                                    .fill(color(PANEL))
+                                    .color(color(WHITE))
+                                    .placeholder("22", color(SILVER))
+                                    .on_edit(|s: &mut State| &mut s.draft.as_mut().unwrap().port),
+                            )
+                            .child(meta("port")),
+                    )
+                    .child(meta("Blank inherits your OpenSSH config."))
                     .children(
                         (!d.port.text.is_empty() && !matches!(d.port.text.parse::<u16>(), Ok(1..)))
                             .then(|| meta("Enter a port from 1 to 65535.")),
-                    )
+                    ),
+            )
+            .child(
+                section()
                     .child(title("Credentials"))
                     .child(field("Username", |d| &mut d.user, &d.user))
                     .child(crate::credentials::picker(s, d)),
@@ -384,7 +671,13 @@ fn drawer(s: &State, d: &Draft) -> El {
 }
 
 pub fn dashboard(s: &State, available: f32) -> El {
-    let width = available - 48. - if s.draft.is_some() { 304. } else { 0. };
+    let width = available
+        - 48.
+        - if s.draft.is_some() || s.secret_editor.is_some() {
+            348.
+        } else {
+            0.
+        };
     let search = row()
         .h(40.)
         .px(12.)

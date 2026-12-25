@@ -250,7 +250,7 @@ fn editor(d: &Editor) -> El {
         .child(input(&d.detail, detail, |d| &mut d.detail))
         .child(meta(match d.section {
             "Known Hosts" => "Address only · OpenSSH verifies keys",
-            "Keys" | "Identities" => "Label only · Use your SSH agent",
+            "Keys" | "Identities" => "Label only · Add credential in Keychain",
             _ => "Keep secrets out of these fields.",
         }))
         .children((d.section == "Port Forwarding").then(|| {
@@ -432,7 +432,7 @@ fn logs(s: &State) -> El {
 }
 
 pub fn view(s: &State, width: f32) -> El {
-    if s.page == 1 && !s.demo {
+    if s.page == 1 {
         return crate::credentials::view(s, width);
     }
     if s.page == 5 {

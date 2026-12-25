@@ -1,6 +1,14 @@
 use crate::app::Host;
 use portable_pty::CommandBuilder;
-use std::net::Ipv6Addr;
+use std::{
+    io::Read,
+    net::Ipv6Addr,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const OS_PROBE: &str = "if [ -r /etc/os-release ]; then . /etc/os-release 2>/dev/null; printf 'ID=%s\\n' \"$ID\"; printf 'ID_LIKE=%s\\n' \"$ID_LIKE\"; fi; printf 'UNAME=%s\\n' \"$(uname -s 2>/dev/null)\"; if command -v sw_vers >/dev/null 2>&1; then printf 'MAC=%s\\n' \"$(sw_vers -productName 2>/dev/null)\"; fi";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Destination {
@@ -79,7 +87,7 @@ impl Destination {
         }
         name
     }
-    fn args(&self, service: &Service) -> Option<Vec<String>> {
+    fn base_args(&self) -> Option<Vec<String>> {
         if !valid(&self.address, &self.user) || self.port == Some(0) {
             return None;
         }
@@ -101,6 +109,10 @@ impl Destination {
         if !self.user.is_empty() {
             args.extend(["-o".into(), format!("User={}", self.user)])
         }
+        Some(args)
+    }
+    fn args(&self, service: &Service) -> Option<Vec<String>> {
+        let mut args = self.base_args()?;
         if let Service::Forward(rule) = service {
             let (flag, route) = route(rule)?;
             args.extend([
@@ -119,6 +131,24 @@ impl Destination {
         });
         Some(args)
     }
+    pub fn sftp_batch_args(&self) -> Option<Vec<String>> {
+        let mut args = self.base_args()?;
+        args.extend(["-b".into(), "-".into(), "--".into()]);
+        args.push(if self.address.contains(':') {
+            format!("[{}]", self.address)
+        } else {
+            self.address.clone()
+        });
+        Some(args)
+    }
+    fn probe_args(&self) -> Option<Vec<String>> {
+        let mut args = self.base_args()?;
+        args.extend(["-T".into(), "-o".into(), "NumberOfPasswordPrompts=1".into()]);
+        args.push("--".into());
+        args.push(self.address.clone());
+        args.push(OS_PROBE.into());
+        Some(args)
+    }
     pub fn external(&self) -> bool {
         let Some(args) = self.args(&Service::Ssh) else {
             return false;
@@ -130,6 +160,128 @@ impl Destination {
             .args(["-e", script, "--", &cmd])
             .output()
             .is_ok_and(|o| o.status.success())
+    }
+}
+
+pub enum OsProbe {
+    Detected(&'static str),
+    HostKeyUnknown,
+    Failed,
+}
+
+fn bounded_reader<R: Read + Send + 'static>(mut source: R) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut limited = (&mut source).take(4096);
+        let _ = limited.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+pub fn host_key_unknown(stderr: &str) -> bool {
+    let text = stderr.to_ascii_lowercase();
+    (text.contains("host key verification failed") || text.contains("authenticity of host"))
+        && !text.contains("identification has changed")
+}
+
+/// Runs a fixed, read-only command over a separate OpenSSH connection and maps its
+/// output to one of matrix's known OS labels. The remote output is never trusted
+/// beyond these normalized constants.
+pub fn probe_os(dest: &Destination, credential: Option<u64>) -> OsProbe {
+    let Some(args) = dest.probe_args() else {
+        return OsProbe::Failed;
+    };
+    let mut cmd = Command::new("/usr/bin/ssh");
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd.env_remove("SSH_ASKPASS");
+    cmd.env("SSH_ASKPASS_REQUIRE", "never");
+    let Ok(mut auth) = crate::agent::Auth::prepare_std(&mut cmd, credential) else {
+        return OsProbe::Failed;
+    };
+    let Ok(mut child) = cmd.spawn() else {
+        return OsProbe::Failed;
+    };
+    auth.start(child.id(), false);
+    let Some(stdout) = child.stdout.take() else {
+        return OsProbe::Failed;
+    };
+    let Some(stderr) = child.stderr.take() else {
+        return OsProbe::Failed;
+    };
+    let stdout = bounded_reader(stdout);
+    let stderr = bounded_reader(stderr);
+    let deadline = Instant::now() + Duration::from_secs(14);
+    let mut success = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                success = status.success();
+                break;
+            }
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    let Ok(stdout) = stdout.join() else {
+        return OsProbe::Failed;
+    };
+    let Ok(stderr) = stderr.join() else {
+        return OsProbe::Failed;
+    };
+    if !success {
+        return if host_key_unknown(&String::from_utf8_lossy(&stderr)) {
+            OsProbe::HostKeyUnknown
+        } else {
+            OsProbe::Failed
+        };
+    }
+    parse_os(&String::from_utf8_lossy(&stdout)).map_or(OsProbe::Failed, OsProbe::Detected)
+}
+
+pub fn parse_os(output: &str) -> Option<&'static str> {
+    let mut id = String::new();
+    let mut like = String::new();
+    let mut uname = String::new();
+    let mut mac = false;
+    for raw in output.lines() {
+        let line = raw.trim().to_ascii_lowercase();
+        if let Some(value) = line.strip_prefix("id=") {
+            id = value.trim().trim_matches('"').into();
+        } else if let Some(value) = line.strip_prefix("id_like=") {
+            like = value.trim().trim_matches('"').into();
+        } else if let Some(value) = line.strip_prefix("uname=") {
+            uname = value.trim().trim_matches('"').into();
+        } else if line.starts_with("mac=") {
+            mac = !line.trim_start_matches("mac=").trim().is_empty();
+        }
+    }
+    let like_has = |word: &str| like.split_whitespace().any(|part| part == word);
+    if uname.starts_with("darwin") || mac {
+        Some("macOS")
+    } else if id == "ubuntu" || id == "linuxmint" || like_has("ubuntu") {
+        Some("Ubuntu")
+    } else if id == "debian" || id == "raspbian" || like_has("debian") {
+        Some("Debian")
+    } else if uname.starts_with("freebsd") || id == "freebsd" {
+        Some("FreeBSD")
+    } else if uname.starts_with("windows")
+        || uname.contains("mingw")
+        || uname.contains("msys")
+        || uname.contains("cygwin")
+        || id == "windows"
+    {
+        Some("Windows")
+    } else if !uname.is_empty() || !id.is_empty() {
+        Some("Generic")
+    } else {
+        None
     }
 }
 
@@ -221,6 +373,56 @@ mod tests {
         ] {
             assert!(Destination::parse(bad).is_none())
         }
+    }
+    #[test]
+    fn sftp_batch_args_are_structured_and_support_ipv6() {
+        let host = Destination::parse("alex@[2001:db8::1]:2222").unwrap();
+        let args = host.sftp_batch_args().unwrap();
+        let batch = args.iter().position(|a| a == "-b").unwrap();
+        assert_eq!(args[batch + 1], "-");
+        assert_eq!(args[batch + 2], "--");
+        assert_eq!(args.last().unwrap(), "[2001:db8::1]");
+        assert!(args.contains(&"Port=2222".to_string()));
+        assert!(args.contains(&"User=alex".to_string()));
+        let invalid = Destination {
+            address: "bad host".into(),
+            user: String::new(),
+            port: Some(22),
+        };
+        assert!(invalid.sftp_batch_args().is_none());
+    }
+    #[test]
+    fn os_probe_is_structured_and_parses_known_systems() {
+        let host = Destination::parse("alex@192.0.2.10:2222").unwrap();
+        let args = host.probe_args().unwrap();
+        assert_eq!(args.last().unwrap(), OS_PROBE);
+        assert_eq!(args[args.len() - 2], "192.0.2.10");
+        assert!(args.contains(&"NumberOfPasswordPrompts=1".to_string()));
+        assert!(args.iter().any(|a| a == "-T"));
+        assert_eq!(
+            parse_os("ID=ubuntu\nID_LIKE=debian\nUNAME=Linux\n"),
+            Some("Ubuntu")
+        );
+        assert_eq!(
+            parse_os("ID=debian\nID_LIKE=\nUNAME=Linux\n"),
+            Some("Debian")
+        );
+        assert_eq!(parse_os("UNAME=Darwin\nMAC=macOS\n"), Some("macOS"));
+        assert_eq!(parse_os("UNAME=FreeBSD\n"), Some("FreeBSD"));
+        assert_eq!(
+            parse_os("ID=fedora\nID_LIKE=\"rhel fedora\"\nUNAME=Linux\n"),
+            Some("Generic")
+        );
+        assert_eq!(parse_os("UNAME=MINGW64_NT\n"), Some("Windows"));
+        assert_eq!(parse_os(""), None);
+        assert_eq!(parse_os("<html>not an os probe</html>"), None);
+        assert!(host_key_unknown(
+            "Host key verification failed.\nThe authenticity of host '192.0.2.10' can't be established."
+        ));
+        assert!(!host_key_unknown(
+            "REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
+        ));
+        assert!(!host_key_unknown("Permission denied (publickey,password)."));
     }
     #[test]
     fn tunnels_only_bind_loopback() {

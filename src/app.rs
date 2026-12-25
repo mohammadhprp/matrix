@@ -20,6 +20,8 @@ pub struct Host {
     pub address: String,
     pub user: String,
     pub os: String,
+    #[serde(default)]
+    pub os_detected: bool,
     pub group: Option<usize>,
 }
 
@@ -30,9 +32,15 @@ pub enum Editor {
 
 pub struct Draft {
     pub credential: Option<u64>,
-    pub picking: bool,
+    pub picking: Option<bool>,
+    pub group_open: bool,
+    pub os: String,
+    pub os_touched: bool,
+    pub detected: bool,
+    pub os_open: bool,
     pub port: TextEdit,
-    pub tags: TextEdit,
+    pub tags: Vec<String>,
+    pub tag_input: TextEdit,
     pub group: Option<usize>,
     pub editor: Editor,
     pub name: TextEdit,
@@ -40,8 +48,48 @@ pub struct Draft {
     pub user: TextEdit,
 }
 
+pub fn split_tags(raw: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for part in raw.split([',', ';']) {
+        let tag = part.trim();
+        if !tag.is_empty()
+            && !tags
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(tag))
+        {
+            tags.push(tag.into())
+        }
+    }
+    tags
+}
+
+pub fn join_tags(tags: &[String]) -> String {
+    tags.join(", ")
+}
+
+impl Draft {
+    pub fn add_tag(&mut self, raw: &str) {
+        for tag in split_tags(raw) {
+            if !self
+                .tags
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&tag))
+            {
+                self.tags.push(tag)
+            }
+        }
+    }
+    pub fn commit_tag(&mut self) {
+        let raw = std::mem::take(&mut self.tag_input.text);
+        self.add_tag(&raw)
+    }
+}
+
 pub struct State {
     pub credentials: Vec<crate::credentials::Credential>,
+    pub identities: Vec<crate::credentials::Identity>,
+    pub identity_editor: Option<crate::credentials::IdentityDraft>,
+    pub sftp: crate::sftp::Sftp,
     pub sync_credentials: bool,
     pub secret_editor: Option<crate::credentials::Editor>,
     pub index: crate::search::Index,
@@ -96,19 +144,69 @@ impl State {
         .into_iter()
         .enumerate()
         .map(|(i, (name, user, os, group))| Host {
-            credential: None,
+            credential: match i {
+                0 | 2 => Some(1),
+                1 => Some(3),
+                7 => Some(2),
+                _ => None,
+            },
             id: i as u64 + 1,
             port: Some(22),
             tags: String::new(),
             name: name.into(),
             user: user.into(),
             os: os.into(),
+            os_detected: true,
             group: Some(group),
             address: format!("192.0.2.{}", 10 + i),
         })
         .collect();
         let mut state = Self {
-            credentials: vec![],
+            credentials: vec![
+                crate::credentials::Credential {
+                    id: 1,
+                    name: "Deploy key".into(),
+                    user: "deploy".into(),
+                    key: true,
+                    key_type: "ED25519".into(),
+                },
+                crate::credentials::Credential {
+                    id: 2,
+                    name: "Personal key".into(),
+                    user: "alex".into(),
+                    key: true,
+                    key_type: "ED25519".into(),
+                },
+                crate::credentials::Credential {
+                    id: 3,
+                    name: "Staging password".into(),
+                    user: "dev".into(),
+                    key: false,
+                    key_type: String::new(),
+                },
+            ],
+            identities: vec![
+                crate::credentials::Identity {
+                    id: 1,
+                    name: "Work".into(),
+                    user: "deploy".into(),
+                    credential: Some(1),
+                },
+                crate::credentials::Identity {
+                    id: 2,
+                    name: "Personal".into(),
+                    user: "alex".into(),
+                    credential: Some(2),
+                },
+                crate::credentials::Identity {
+                    id: 3,
+                    name: "Staging".into(),
+                    user: "dev".into(),
+                    credential: Some(3),
+                },
+            ],
+            identity_editor: None,
+            sftp: crate::sftp::Sftp::demo_local(),
             sync_credentials: true,
             secret_editor: None,
             index: Default::default(),
@@ -165,6 +263,7 @@ impl State {
         }
         self.tab = tab;
         self.secret_editor = None;
+        self.identity_editor = None;
         self.draft = None;
         self.split = None;
     }
@@ -185,15 +284,32 @@ impl State {
             Editor::Host(Some(i)) => Some(&self.hosts[i]),
             _ => None,
         };
+        self.secret_editor = None;
+        self.identity_editor = None;
         self.draft = Some(Draft {
             credential: host.and_then(|h| h.credential),
-            picking: false,
+            picking: None,
+            group_open: false,
+            os: host.map_or_else(
+                || "Ubuntu".into(),
+                |h| {
+                    if h.os.trim().is_empty() || h.os.eq_ignore_ascii_case("ssh") {
+                        "Ubuntu".into()
+                    } else {
+                        h.os.clone()
+                    }
+                },
+            ),
+            os_open: false,
+            os_touched: false,
+            detected: host.is_some_and(|h| h.os_detected),
             group: host.map_or(self.group, |h| h.group),
             port: TextEdit::new(
                 host.and_then(|h| h.port)
                     .map_or_else(String::new, |v| v.to_string()),
             ),
-            tags: TextEdit::new(host.map_or("", |h| &h.tags)),
+            tags: host.map_or_else(Vec::new, |h| split_tags(&h.tags)),
+            tag_input: TextEdit::new(""),
             editor,
             name: TextEdit::new(host.map_or("", |h| &h.name)),
             address: TextEdit::new(host.map_or("", |h| &h.address)),
@@ -232,16 +348,33 @@ impl State {
                     self.notice = "Check address and username".into();
                     return;
                 }
+                let mut tags = d.tags.clone();
+                let pending = d.tag_input.text.trim();
+                if !pending.is_empty()
+                    && !tags
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(pending))
+                {
+                    tags.push(pending.into())
+                }
+                let os = if d.os.trim().is_empty() {
+                    "Ubuntu".into()
+                } else {
+                    d.os.clone()
+                };
+                let os_detected = d.os_touched
+                    || index.is_some_and(|i| self.hosts[i].os == os && self.hosts[i].os_detected);
                 let host = Host {
                     credential: d.credential,
                     id: index.map_or_else(crate::storage::id, |i| self.hosts[i].id),
                     port,
-                    tags: d.tags.text.trim().into(),
+                    tags: join_tags(&tags),
                     name,
                     user: d.user.text.trim().into(),
                     address: d.address.text.trim().into(),
                     group: d.group,
-                    os: index.map_or_else(|| "SSH".into(), |i| self.hosts[i].os.clone()),
+                    os,
+                    os_detected,
                 };
                 if let Some(i) = index {
                     self.hosts[i] = host
@@ -310,7 +443,31 @@ pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape if s.secret_editor.is_some() => s.secret_editor = None,
         Key::Enter if s.secret_editor.is_some() => crate::credentials::save(s),
+        Key::Escape if s.identity_editor.is_some() => s.identity_editor = None,
+        Key::Enter if s.identity_editor.is_some() && s.draft.is_none() => {
+            crate::credentials::identity_save(s)
+        }
+        Key::Escape
+            if s.draft
+                .as_ref()
+                .is_some_and(|d| d.picking.is_some() || d.group_open || d.os_open) =>
+        {
+            if let Some(d) = &mut s.draft {
+                d.picking = None;
+                d.group_open = false;
+                d.os_open = false;
+            }
+        }
         Key::Escape if s.draft.is_some() => s.draft = None,
+        Key::Enter
+            if s.draft
+                .as_ref()
+                .is_some_and(|d| !d.tag_input.text.trim().is_empty()) =>
+        {
+            if let Some(d) = &mut s.draft {
+                d.commit_tag()
+            }
+        }
         Key::Enter if s.draft.is_some() => s.save(),
         Key::Enter if s.tab == Tab::Vaults && s.page == 0 && !s.query.text.trim().is_empty() => {
             s.quick()

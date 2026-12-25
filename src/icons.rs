@@ -19,6 +19,10 @@ glyph!(
 glyph!(FOLDER, "M2 7q0-2 2-2h6l2 2h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z");
 glyph!(HOST, "M3 4h18v6H3zM3 14h18v6H3zM6 7h1M6 17h1");
 glyph!(KEY, "M10 12a6 6 0 1 1 3 3l-2 2H8v3H5v2H2v-3zM16 8h.1");
+glyph!(
+    ID_CARD,
+    "M3 5h18v14H3zM7 10a2 2 0 1 0 .01 0M5 16c0-2 4-2 4 0M14 9h4M14 13h4M14 16h3"
+);
 glyph!(PORT, "M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4");
 glyph!(CODE, "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16");
 glyph!(KNOWN, "M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6");
@@ -42,8 +46,28 @@ glyph!(EDIT, "M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4");
 glyph!(SPLIT, "M3 4h18v16H3zM12 4v16");
 glyph!(STACK, "M3 4h18v16H3zM3 12h18");
 glyph!(
+    ROCKET,
+    "M13 3c4 1 7 4 8 8-2 4-5 7-9 9l-3-3 4-14zM9 17l-2 4M7 15l-4 2M12 12h.01"
+);
+glyph!(LOADER, "M12 3a9 9 0 1 0 9 9");
+glyph!(CHECK, "M5 12l4 4L19 6");
+glyph!(WARN, "M12 3l9 16H3zM12 9v5M12 17h.01");
+glyph!(
+    EYE_OFF,
+    "M3 3l18 18M10 5c5-.5 12 7 12 7s-2 3-5 5M6 7c-2 1-4 5-4 5s4 7 10 7c2 0 4-.5 5-1M9 9a3 3 0 0 0 4 4"
+);
+glyph!(LOCAL, "M4 4h16v16H4zM4 9h16M8 6.5h.01");
+glyph!(UPLOAD, "M12 16V4M7 9l5-5 5 5M4 20h16");
+glyph!(DOWNLOAD, "M12 4v12M7 11l5 5 5-5M4 20h16");
+glyph!(REFRESH, "M20 11a8 8 0 1 0-2 6M20 5v6h-6");
+glyph!(CHEVRON_RIGHT, "M9 5l7 7-7 7");
+glyph!(CHEVRON_LEFT, "M15 5l-7 7 7 7");
+glyph!(FILE, "M6 3h8l4 4v14H6zM14 3v4h4");
+glyph!(FILTER, "M3 5h18l-7 8v6l-4-2v-4z");
+glyph!(HOME, "M3 11l9-8 9 8M5 10v10h14V10");
+glyph!(
     UBUNTU,
-    "M9 5a8 8 0 0 0-4 4M5 15a8 8 0 0 0 8 5M18 17a8 8 0 0 0-2-12M12 2a1.5 1.5 0 1 0 .01 0M4 10.5a1.5 1.5 0 1 0 .01 0M16 18a1.5 1.5 0 1 0 .01 0"
+    "M12 3a9 9 0 1 0 .01 0M12 5.2v2.4M5.9 15.8l2-1.2M18.1 15.8l-2-1.2"
 );
 glyph!(
     DEBIAN,
@@ -52,4 +76,12 @@ glyph!(
 glyph!(
     MAC,
     "M12 7C5 3 1 10 6 18q3 5 6 2 4 3 7-4-5-4 0-8-3-3-7-1M12 5q0-3 4-4-1 4-4 4"
+);
+glyph!(
+    FREEBSD,
+    "M4 20c2-2 3-5 3-8a5 5 0 0 1 10 0c0 3 1 6 3 8M9 8l-2-3M15 8l2-3M9 14h.01M15 14h.01"
+);
+glyph!(
+    WINDOWS,
+    "M3 5l8-1v7H3zM13 3.7l8-1v8.3h-8zM3 13h8v7l-8-1zM13 13h8v8.3l-8-1z"
 );

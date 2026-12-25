@@ -187,6 +187,24 @@ impl Agent {
         }
         Ok(agent)
     }
+    pub fn public_key(&self) -> Option<String> {
+        let path = self.dir.path().join("agent");
+        let out = Command::new("/usr/bin/ssh-add")
+            .arg("-L")
+            .env("SSH_AUTH_SOCK", path)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .find(|line| {
+                line.starts_with("ssh-") || line.starts_with("ecdsa-") || line.starts_with("sk-")
+            })
+            .map(str::to_string)
+    }
 }
 
 #[derive(Default)]
@@ -201,27 +219,40 @@ impl Drop for Auth {
     }
 }
 impl Auth {
-    pub fn prepare(cmd: &mut CommandBuilder, id: Option<u64>) -> credentials::Result<Self> {
+    fn configure(set: &mut dyn FnMut(&str, &str), id: Option<u64>) -> credentials::Result<Self> {
         let mut auth = Self::default();
         let Some(id) = id else { return Ok(auth) };
         let secret = credentials::read(id)?;
         if !secret.private_key.is_empty() {
             let agent =
                 Agent::load(&secret).map_err(|_| "Could not load SSH key · Check passphrase")?;
-            cmd.env("SSH_AUTH_SOCK", agent.dir.path().join("agent"));
+            let socket = agent.dir.path().join("agent");
+            set("SSH_AUTH_SOCK", &socket.to_string_lossy());
             auth.agent = Some(agent);
         } else {
             let reply =
                 Reply::new(&secret.password).map_err(|_| "Cannot start authentication helper")?;
-            cmd.env(
-                "SSH_ASKPASS",
-                std::env::current_exe().map_err(|_| "Missing authentication helper")?,
-            );
-            cmd.env("SSH_ASKPASS_REQUIRE", "force");
-            cmd.env(SOCKET, reply.path());
+            let exe = std::env::current_exe().map_err(|_| "Missing authentication helper")?;
+            set("SSH_ASKPASS", &exe.to_string_lossy());
+            set("SSH_ASKPASS_REQUIRE", "force");
+            set(SOCKET, &reply.path().to_string_lossy());
             auth.reply = Some(reply);
         }
         Ok(auth)
+    }
+    pub fn prepare(cmd: &mut CommandBuilder, id: Option<u64>) -> credentials::Result<Self> {
+        Self::configure(&mut |key, value| cmd.env(key, value), id)
+    }
+    pub fn prepare_std(
+        cmd: &mut std::process::Command,
+        id: Option<u64>,
+    ) -> credentials::Result<Self> {
+        Self::configure(
+            &mut |key, value| {
+                cmd.env(key, value);
+            },
+            id,
+        )
     }
     pub fn start(&mut self, pid: u32, sftp: bool) {
         if let Some(reply) = self.reply.take() {

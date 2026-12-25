@@ -1,4 +1,4 @@
-use crate::app::{Editor, State, Tab};
+use crate::app::{Draft, Editor, State, Tab, join_tags, split_tags};
 use rune::TextEdit;
 
 #[test]
@@ -95,4 +95,167 @@ fn search_benchmark() {
     let new = measure(&|q| index.find(q, None).len());
     assert_eq!(old.1, new.1);
     println!("1000 hosts, p95 old {:?}, indexed Blood {:?}", old.0, new.0);
+}
+
+#[test]
+fn tags_are_trimmed_deduplicated_and_rounded_trip() {
+    assert_eq!(
+        split_tags(" prod, staging;Prod,, "),
+        vec!["prod", "staging"]
+    );
+    let mut d = Draft {
+        credential: None,
+        picking: None,
+        group_open: false,
+        os: "Ubuntu".into(),
+        os_touched: false,
+        detected: false,
+        os_open: false,
+        port: TextEdit::new(""),
+        tags: vec!["prod".into()],
+        tag_input: TextEdit::new(" staging, PROD "),
+        group: None,
+        editor: Editor::Host(None),
+        name: TextEdit::new(""),
+        address: TextEdit::new(""),
+        user: TextEdit::new(""),
+    };
+    d.commit_tag();
+    assert_eq!(d.tags, vec!["prod", "staging"]);
+    assert!(d.tag_input.text.is_empty());
+    assert_eq!(join_tags(&d.tags), "prod, staging");
+    assert_eq!(split_tags(&join_tags(&d.tags)), d.tags);
+}
+
+#[test]
+fn host_cards_and_os_labels_follow_the_selected_os() {
+    let mut host = State::new().hosts[0].clone();
+    host.user = "deploy".into();
+    host.tags = "prod, web".into();
+    assert_eq!(crate::hosts::host_subtitle(&host), "ssh, deploy, prod, web");
+    host.user.clear();
+    host.tags.clear();
+    assert_eq!(crate::hosts::host_subtitle(&host), "ssh");
+    assert_eq!(crate::hosts::os_label("Debian"), "Debian");
+    assert_eq!(crate::hosts::os_label("macOS"), "macOS");
+    assert_eq!(crate::hosts::os_label("freebsd"), "FreeBSD");
+    assert_eq!(crate::hosts::os_label("Windows"), "Windows");
+    assert_eq!(crate::hosts::os_label("SSH"), "Ubuntu");
+}
+
+#[test]
+fn sftp_tab_opens_dual_pane_without_creating_an_ssh_session() {
+    let mut s = State::new();
+    s.open_host(0, crate::ssh::Service::Sftp);
+    assert!(s.tab == Tab::Sftp);
+    assert!(s.sessions.is_empty());
+    assert_eq!(s.sftp.host_name, "api-01");
+    assert!(s.sftp.remote.is_some());
+    assert!(!s.sftp.local.entries.is_empty());
+    assert!(s.sftp.status.contains("Simulated preview"));
+    let root = s.sftp.remote.as_ref().unwrap().path.clone();
+    s.sftp_remote_goto("/home/demo/deploy".into(), true);
+    assert_eq!(s.sftp.remote.as_ref().unwrap().path, "/home/demo/deploy");
+    s.sftp_remote_back();
+    assert_eq!(s.sftp.remote.as_ref().unwrap().path, root);
+    s.sftp_remote_forward();
+    assert_eq!(s.sftp.remote.as_ref().unwrap().path, "/home/demo/deploy");
+    s.sftp_disconnect();
+    assert!(s.sftp.remote.is_none());
+    assert_eq!(s.sftp.host_name, "");
+}
+
+#[test]
+fn sftp_upload_and_download_require_selection_and_are_simulated_in_demo() {
+    let mut s = State::new();
+    s.open_host(0, crate::ssh::Service::Sftp);
+    s.sftp_upload();
+    assert_eq!(s.sftp.status, "Select a local file to upload");
+    let local_index = s
+        .sftp
+        .local
+        .entries
+        .iter()
+        .position(|e| e.name == "notes.txt")
+        .unwrap();
+    s.sftp.local.selected = Some(local_index);
+    s.sftp_upload();
+    assert_eq!(s.sftp.status, "Simulated upload · notes.txt");
+    s.sftp_download();
+    let remote_index = s
+        .sftp
+        .remote
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .position(|e| e.name == "README.md")
+        .unwrap();
+    s.sftp.remote.as_mut().unwrap().selected = Some(remote_index);
+    s.sftp_download();
+    assert_eq!(s.sftp.status, "Simulated download · README.md");
+}
+
+#[test]
+fn detected_os_updates_untouched_hosts_only() {
+    let mut s = State::new();
+    let id = s.hosts[0].id;
+    s.hosts[0].os = "Ubuntu".into();
+    s.hosts[0].os_detected = false;
+    s.apply_detected_os(id, "Debian");
+    assert_eq!(s.hosts[0].os, "Debian");
+    assert!(s.hosts[0].os_detected);
+    // Once detected, later probes never override the saved OS.
+    s.apply_detected_os(id, "macOS");
+    assert_eq!(s.hosts[0].os, "Debian");
+
+    // A manual choice in Host Details disables detection for that host.
+    s.edit(Editor::Host(Some(1)));
+    let draft = s.draft.as_mut().unwrap();
+    draft.os = "Windows".into();
+    draft.os_touched = true;
+    s.save();
+    let manual = s.hosts[1].id;
+    assert!(s.hosts[1].os_detected);
+    s.apply_detected_os(manual, "Ubuntu");
+    assert_eq!(s.hosts[1].os, "Windows");
+
+    // A new host that keeps the default OS is still detected on first connect.
+    s.edit(Editor::Host(None));
+    s.draft.as_mut().unwrap().name = TextEdit::new("fresh");
+    s.draft.as_mut().unwrap().address = TextEdit::new("192.0.2.99");
+    s.save();
+    let fresh = s.hosts.last().unwrap().clone();
+    assert_eq!(fresh.os, "Ubuntu");
+    assert!(!fresh.os_detected);
+    s.apply_detected_os(fresh.id, "macOS");
+    assert_eq!(s.hosts.last().unwrap().os, "macOS");
+}
+
+#[test]
+fn identities_and_public_keys_validate() {
+    let s = State::new();
+    let key = crate::credentials::Secret {
+        password: String::new(),
+        private_key:
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n-----END OPENSSH PRIVATE KEY-----\n"
+                .into(),
+        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture fixture@example".into(),
+    };
+    assert!(key.valid(true));
+    assert_eq!(crate::credentials::key_type(&key.public_key), "ED25519");
+    assert_eq!(
+        crate::credentials::key_type("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ fixture"),
+        "RSA"
+    );
+    assert!(
+        !crate::credentials::Secret {
+            password: String::new(),
+            private_key: key.private_key.clone(),
+            public_key: "not a public key".into(),
+        }
+        .valid(true)
+    );
+    assert_eq!(s.identities.len(), 3);
+    assert_eq!(s.identities[0].credential, Some(1));
 }

@@ -22,6 +22,8 @@ pub struct Vault {
     pub credentials: Vec<crate::credentials::Credential>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<crate::credentials::SyncedSecret>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<crate::credentials::Identity>,
     #[serde(default = "default_true")]
     pub sync_credentials: bool,
     version: u8,
@@ -36,6 +38,7 @@ impl Vault {
         let Self {
             credentials,
             secrets,
+            identities,
             version: _,
             hosts,
             groups,
@@ -70,6 +73,28 @@ impl Vault {
                 Some(_) => return Err("Keychain conflict · No changes made"),
                 None => self.secrets.push(item),
             }
+        }
+        for mut item in identities {
+            if item.id == 0 {
+                item.id = id();
+            }
+            if self.identities.iter().any(|v| v == &item) {
+                continue;
+            }
+            if self
+                .identities
+                .iter()
+                .any(|v| v.id == item.id || v.name == item.name)
+            {
+                return Err("Identity conflict · No changes made");
+            }
+            self.identities.push(item);
+        }
+        if self.identities.iter().any(|i| {
+            i.credential
+                .is_some_and(|id| !self.credentials.iter().any(|c| c.id == id))
+        }) {
+            return Err("Identity conflict · No changes made");
         }
         for group in &groups {
             if !self.groups.contains(group) {
@@ -138,6 +163,7 @@ impl Vault {
         serde_json::to_vec(&Self {
             credentials: s.credentials.clone(),
             secrets: vec![],
+            identities: s.identities.clone(),
             sync_credentials: s.sync_credentials,
             version: 1,
             hosts: s.hosts.clone(),
@@ -180,13 +206,24 @@ impl Vault {
             }
             keys.insert(credential.id, credential.key);
         }
+        let mut identity_ids = std::collections::HashSet::new();
+        let mut identity_names = std::collections::HashSet::new();
+        let bad_identities = data.identities.iter().any(|i| {
+            i.id == 0
+                || i.name.trim().is_empty()
+                || !identity_ids.insert(i.id)
+                || !identity_names.insert(i.name.as_str())
+                || i.credential.is_some_and(|id| !keys.contains_key(&id))
+        });
         let mut secret_ids = std::collections::HashSet::new();
-        if data.secrets.iter().any(|item| {
-            !secret_ids.insert(item.id)
-                || keys
-                    .get(&item.id)
-                    .is_none_or(|key| !item.secret.valid(*key))
-        }) || data.version != 1
+        if bad_identities
+            || data.secrets.iter().any(|item| {
+                !secret_ids.insert(item.id)
+                    || keys
+                        .get(&item.id)
+                        .is_none_or(|key| !item.secret.valid(*key))
+            })
+            || data.version != 1
             || data.hosts.iter().any(|h| {
                 h.port == Some(0)
                     || h.credential.is_some_and(|id| !keys.contains_key(&id))
@@ -200,8 +237,10 @@ impl Vault {
     }
     pub fn apply(self, s: &mut State) {
         s.credentials = self.credentials;
+        s.identities = self.identities;
         s.sync_credentials = self.sync_credentials;
         s.secret_editor = None;
+        s.identity_editor = None;
         s.groups = self.groups;
         s.hosts = self.hosts;
         for h in &mut s.hosts {
@@ -242,6 +281,7 @@ impl State {
             Vault {
                 credentials: vec![],
                 secrets: vec![],
+                identities: vec![],
                 sync_credentials: self.sync_credentials,
                 version: 1,
                 hosts: vec![],
@@ -269,9 +309,11 @@ impl State {
             return s;
         }
         s.demo = false;
+        s.sftp = crate::sftp::Sftp::local_home();
         Vault {
             credentials: vec![],
             secrets: vec![],
+            identities: vec![],
             sync_credentials: true,
             version: 1,
             hosts: vec![],
@@ -336,6 +378,7 @@ mod tests {
             name: "Fixture key".into(),
             user: "deploy".into(),
             key: true,
+            key_type: "ED25519".into(),
         });
         let snapshot = Vault::snapshot(&s).unwrap();
         let text = String::from_utf8(snapshot).unwrap();
@@ -353,17 +396,24 @@ mod tests {
             "-----BEGIN OPENSSH PRIVATE KEY-----\ntest-only\n-----END OPENSSH PRIVATE KEY-----\n";
         let item = Credential {
             id: 42,
-            name: "Deploy key".into(),
+            name: "Sync fixture key".into(),
             user: "deploy".into(),
             key: true,
+            key_type: "ED25519".into(),
         };
         let secret = Secret {
             password: String::new(),
             private_key: key.into(),
+            public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture fixture".into(),
         };
         let mut remote = local();
         remote.credentials.push(item.clone());
-        remote.hosts[0].credential = Some(42);
+        let target = remote
+            .hosts
+            .iter()
+            .position(|h| h.credential.is_none())
+            .unwrap();
+        remote.hosts[target].credential = Some(42);
         remote.secrets.push(SyncedSecret {
             id: 42,
             secret: secret.clone(),
@@ -373,7 +423,7 @@ mod tests {
         assert!(decoded.secrets[0].secret == secret);
         let merged = local().merge(decoded).unwrap();
         assert_eq!(merged.secrets.len(), 1);
-        assert_eq!(merged.hosts[0].credential, Some(42));
+        assert_eq!(merged.hosts[target].credential, Some(42));
         assert!(
             Vault::encode(&s)
                 .windows(12)
@@ -390,11 +440,36 @@ mod tests {
         let mut conflicting = local();
         conflicting.credentials.push(Credential {
             id: 99,
-            name: "Deploy key".into(),
+            name: "Sync fixture key".into(),
             user: "other".into(),
             key: false,
+            key_type: String::new(),
         });
         assert!(conflicting.merge(remote).is_err());
+    }
+    #[test]
+    fn identities_round_trip_and_merge_safely() {
+        let s = State::new();
+        let sample = || Vault::decode(&Vault::encode(&s)).unwrap();
+        let mut remote = sample();
+        remote.identities.push(crate::credentials::Identity {
+            id: 77,
+            name: "Lab".into(),
+            user: "dev".into(),
+            credential: Some(1),
+        });
+        let decoded = Vault::decode(&serde_json::to_vec(&remote).unwrap()).unwrap();
+        assert_eq!(decoded.identities.len(), 4);
+        let merged = sample().merge(decoded).unwrap();
+        assert_eq!(merged.identities.len(), 4);
+
+        let mut conflict = sample();
+        conflict.identities[0].name = "Renamed".into();
+        assert!(sample().merge(conflict).is_err());
+
+        let mut dangling = serde_json::to_value(sample()).unwrap();
+        dangling["identities"][0]["credential"] = 999.into();
+        assert!(Vault::decode(&serde_json::to_vec(&dangling).unwrap()).is_err());
     }
     #[test]
     fn stale_writes_are_rejected() {

@@ -9,6 +9,7 @@ mod new_tab;
 mod search;
 mod session;
 mod settings;
+mod sftp;
 mod ssh;
 mod storage;
 mod sync;

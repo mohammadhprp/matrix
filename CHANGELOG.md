@@ -4,6 +4,11 @@
 
 ### Added
 
+- Redesigned Hosts dashboard and Host Details drawer with colored OS icons, editable tags, group and OS dropdowns, `ssh, <user>, <tags>` card subtitles, and a Termius-style password/SSH-key picker with inline editors.
+- Keychain page for saved SSH keys and identities, including public-key import and derivation from private keys, identity labels, and reusable password identities.
+- Automatic OS detection over a fixed read-only OpenSSH probe after the first successful connection; manual OS choices are preserved.
+- Structured dual-pane SFTP browser with local and remote panes, breadcrumbs, navigation history, filters, upload, download, refresh, and disconnected/empty/error states.
+- Connecting state with progress animation, per-phase tab icons, connection logs, and an explicit Cancel action; demo connections remain clearly labeled as simulated.
 - Native macOS layout preview built with Rust and Rune, with a collapsible sidebar and integrated title bar tabs.
 - Sample hosts and groups with search, grid and list views, and an in-memory editor.
 - Terminal previews with horizontal and vertical splits, a two-pane SFTP placeholder, and keyboard navigation.

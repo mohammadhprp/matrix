@@ -120,6 +120,19 @@ fn sidebar(s: &State) -> El {
 
 fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
     let active = s.tab == kind;
+    let (glyph, tint) = if let Tab::Terminal(i) = kind {
+        if let Some(session) = s.sessions.get(i) {
+            match session.phase {
+                crate::session::Phase::Connecting => (&LOADER, SILVER),
+                crate::session::Phase::Open => (&TERMINAL, 0x4ade80),
+                crate::session::Phase::Failed => (&WARN, 0xf87171),
+            }
+        } else {
+            (glyph, SILVER)
+        }
+    } else {
+        (glyph, SILVER)
+    };
     let mut item = row()
         .h(30.)
         .items_center()
@@ -132,7 +145,7 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         .role("button")
         .label(name.to_owned())
         .focusable(true)
-        .child(icon(glyph, 15.).color(color(SILVER)))
+        .child(icon(glyph, 15.).color(color(tint)))
         .child(
             label(name)
                 .max_w(130.)
@@ -228,7 +241,7 @@ fn bar(s: &State, inset: f32) -> El {
         }))
 }
 
-fn terminal(s: &State, name: &str) -> El {
+fn terminal(s: &State, i: usize, name: &str) -> El {
     let pane = || {
         col()
             .grow(1.)
@@ -265,6 +278,17 @@ fn terminal(s: &State, name: &str) -> El {
                 .gap(6.)
                 .child(label(name))
                 .child(space())
+                .child(button("Open SFTP", &FOLDER).on_press(move |s: &mut State| {
+                    let Some(id) = s.sessions.get(i).and_then(|v| v.host) else {
+                        return;
+                    };
+                    let Some(index) = s.hosts.iter().position(|h| h.id == id) else {
+                        return;
+                    };
+                    s.sftp_connect_host(index);
+                    s.new_tab = false;
+                    s.switch(Tab::Sftp);
+                }))
                 .child(
                     button("Split vertically", &SPLIT)
                         .on_press(|s: &mut State| s.split = Some(false)),
@@ -350,12 +374,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     crate::library::view(s, available).key(format!("page-{}", s.page))
                 })
         }
-        Tab::Sftp => destinations(s, crate::ssh::Service::Sftp).key("sftp"),
-        Tab::Terminal(i) if s.demo => terminal(s, &s.sessions[i].name).key(format!("terminal-{i}")),
+        Tab::Sftp => crate::sftp::view(s, cx.window_size()).key("sftp"),
+        Tab::Terminal(i)
+            if s.demo
+                && s.sessions
+                    .get(i)
+                    .is_some_and(|v| v.phase == crate::session::Phase::Open) =>
+        {
+            terminal(s, i, &s.sessions[i].name).key(format!("terminal-{i}"))
+        }
         Tab::Terminal(i) => crate::session::view(s, i, cx.window_size()).key(format!(
             "terminal-{}-{}",
-            s.sessions[i].id,
-            s.sessions[i].panes.len()
+            s.sessions.get(i).map_or(0, |v| v.id),
+            s.sessions.get(i).map_or(0, |v| v.panes.len())
         )),
     };
     col()

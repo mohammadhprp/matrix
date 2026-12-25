@@ -34,6 +34,7 @@ pub struct Terminal {
     input: SyncSender<Vec<u8>>,
     grid: Arc<Mutex<Term<Replies>>>,
     status: Arc<AtomicI32>,
+    output: Arc<AtomicBool>,
 }
 
 impl Drop for Terminal {
@@ -74,12 +75,14 @@ impl Terminal {
             Replies(input.clone()),
         )));
         let status = Arc::new(AtomicI32::new(-1));
+        let output = Arc::new(AtomicBool::new(false));
         let result = Self {
             master: pair.master,
             killer,
             input,
             grid: grid.clone(),
             status: status.clone(),
+            output: output.clone(),
         };
         thread::spawn(move || {
             for mut msg in rx {
@@ -111,6 +114,9 @@ impl Terminal {
                     Err(_) => break,
                 };
                 parser.advance(&mut *grid.lock().unwrap(), &bytes[..n]);
+                if n > 0 {
+                    output.store(true, Ordering::Release)
+                }
                 if let Some(app) = &handle
                     && !pending.swap(true, Ordering::AcqRel)
                 {
@@ -124,6 +130,9 @@ impl Terminal {
     pub fn exit(&self) -> Option<i32> {
         let code = self.status.load(Ordering::Acquire);
         (code >= 0).then_some(code)
+    }
+    pub fn output_seen(&self) -> bool {
+        self.output.load(Ordering::Acquire)
     }
     pub fn scroll(&self, n: i32) {
         self.grid.lock().unwrap().scroll_display(Scroll::Delta(n))

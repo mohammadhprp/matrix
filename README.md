@@ -10,15 +10,16 @@ A native, keyboard-first SSH client for macOS built with Rust, [Blood](https://g
 
 ## Features
 
-- Hosts, groups, search, grid/list views, and a keyboard-first New Tab.
-- Embedded SSH terminal tabs with splits, scrollback, paste review, and reconnect.
-- Reusable password and private-key credentials in macOS Keychain, selectable per host.
-- Short-lived per-session `ssh-agent` and one-shot `SSH_ASKPASS` helpers.
-- Interactive SFTP sessions and loopback local, remote, and dynamic forwarding.
-- Snippets, known hosts, port forwarding rules, and in-memory session logs.
+- Hosts, groups, tags, search, grid/list views, and a keyboard-first New Tab.
+- Termius-inspired Host Details with OS/group/tag pickers, colored OS icons, and a password/SSH-key selector.
+- Automatic OS detection from the connected system after the first successful connection, with manual override.
+- Embedded SSH terminal tabs with splits, scrollback, paste review, reconnect, and a connecting state with Cancel.
+- Keys and identities pages with reusable passwords and imported private keys in macOS Keychain.
+- Public-key import or automatic public-key derivation, plus short-lived per-session `ssh-agent` and one-shot `SSH_ASKPASS` helpers.
+- Structured dual-pane SFTP browser with local and remote panes, breadcrumbs, filters, upload, and download.
+- Loopback local, remote, and dynamic forwarding rules, snippets, known hosts, and in-memory session logs.
 - Optional local vault encryption with lock and unlock.
-- Manual encrypted iCloud Drive snapshots with addition-only merges.
-- Synchronization of keys and identities inside encrypted snapshots, with a local-Keychain-only option.
+- Manual encrypted iCloud Drive snapshots with addition-only merges and key/identity synchronization.
 
 ## Run on macOS
 

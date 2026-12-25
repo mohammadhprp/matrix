@@ -113,7 +113,9 @@ Keep SFTP, forwarding and automatic sync hidden or explicitly experimental until
 
 ### Implemented
 
-- Embedded SSH and SFTP sessions run system OpenSSH in a PTY with an Alacritty grid, tabs, splits, scrollback, resize, paste review, reconnect, and child cleanup on close or vault lock.
+- Embedded SSH and SFTP sessions run system OpenSSH in a PTY with an Alacritty grid, tabs, splits, scrollback, resize, paste review, reconnect, a connecting/failed/open phase model with Cancel, and child cleanup on close or vault lock.
+- A structured dual-pane SFTP browser uses one-shot `/usr/bin/sftp -b -` batch operations for remote lists, uploads, and downloads, with local/remote panes, breadcrumbs, filters, history, and error states.
+- Host Details follows a Termius-inspired layout with tags, group and OS dropdowns, colored OS icons, and reusable password/SSH-key selection from macOS Keychain. The Keychain page manages saved keys and identities, including imported public keys. After the first successful SSH connection, a fixed read-only OpenSSH probe updates an untouched host's OS while manual choices stay authoritative.
 - Stable host and session IDs, immutable destinations, inherited ports for aliases, explicit IPv6/port handling, loopback-only `D`/`L`/`R` forwarding, and validated argument vectors.
 - Search ranking, selection wrapping, responsive grids, terminal sizing, and column layout in Blood (`matrix_rank`, `matrix_select`, `matrix_cells`).
 - `rusqlite` storage with revision-checked parameterized writes, owner-only paths, optional nonce-per-write AES-256-GCM vault encryption, and lock/unlock.
@@ -125,6 +127,7 @@ Keep SFTP, forwarding and automatic sync hidden or explicitly experimental until
 
 - Public binaries require a Developer ID Application identity, hardened runtime, notarization, stapling, and release verification. No Developer ID identity was available in this environment, so artifacts remain ad-hoc signed with a detached maintainer ZIP signature.
 - End-to-end iCloud synchronization needs Apple capabilities and a second device. The merge is addition-only; deletions, edits, a snapshot picker, dry run, and rollback UI are still future work.
-- SFTP is the interactive OpenSSH client, not a structured dual-pane file browser with conflict and partial-transfer controls. Forwarding supports validated loopback rules and ends with the session.
+- The dual-pane SFTP browser re-authenticates each one-shot remote operation rather than keeping a persistent session; conflict prompts, partial-transfer resume, drag-and-drop, and directory upload are still future work. Forwarding supports validated loopback rules and ends with the session.
+- OS detection runs a second read-only OpenSSH connection after the first output/connection grace period and retries briefly; unknown Linux distributions map to Generic. Hosts behind interactive MFA that rejects a second connection keep their current OS.
 - Host verification and interactive prompts rely on OpenSSH text UI. Password askpass, changed-key handling, and MFA/jump-host flows should be exercised against disposable fixtures before broadening claims.
 - Keychain and agent setup currently run synchronously on UI actions; move them to a worker before removing debug responsiveness warnings. Independent security review, automated end-to-end tests in CI, and VoiceOver/keyboard audits remain.
