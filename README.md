@@ -17,7 +17,7 @@ A native, keyboard-first SSH client for macOS built with Rust, [Blood](https://g
 - Keys and identities pages with reusable passwords and imported private keys in macOS Keychain.
 - Public-key import or automatic public-key derivation, plus short-lived per-session `ssh-agent` and one-shot `SSH_ASKPASS` helpers.
 - Structured dual-pane SFTP browser with local and remote panes, breadcrumbs, filters, cancellable transfers and no-overwrite publication. Uploads require server hard-link support; verify the host key in an SSH session before using SFTP.
-- Loopback local, remote, and dynamic forwarding rules, snippets, known hosts, and in-memory session logs.
+- Loopback local, remote, and dynamic forwarding rules, snippets, read-only OpenSSH known-host fingerprints, and in-memory session logs. If a saved password prevents first-contact verification, use Connect manually and independently verify the host fingerprint.
 - Optional local vault encryption with lock and unlock.
 - Manual encrypted iCloud Drive snapshots with addition-only merges and key/identity synchronization.
 

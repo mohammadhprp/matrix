@@ -4,6 +4,8 @@
 
 ### Added
 
+- Read-only OpenSSH known-host fingerprints, including hashed entries and revoked/CA markers, with search and refresh. Connect manually after a saved-password failure to verify first-contact host keys without modifying credentials.
+
 - Import literal aliases from the active local OpenSSH config without copying passwords, keys, or running config commands. Existing hosts are never overwritten.
 
 - Redesigned Hosts dashboard and Host Details drawer with colored OS icons, editable tags, group and OS dropdowns, `ssh, <user>, <tags>` card subtitles, and a Termius-style password/SSH-key picker with inline editors.

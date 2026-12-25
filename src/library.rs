@@ -27,7 +27,8 @@ pub struct Library {
     package: Option<&'static str>,
     pub editor: Option<Editor>,
     pub search: bool,
-    query: TextEdit,
+    pub(crate) query: TextEdit,
+    pub(crate) known_hosts: crate::known_hosts::KnownHosts,
     reverse: bool,
     saved: [bool; 8],
     only_saved: bool,
@@ -434,6 +435,9 @@ fn logs(s: &State) -> El {
 pub fn view(s: &State, width: f32) -> El {
     if s.page == 1 {
         return crate::credentials::view(s, width);
+    }
+    if s.page == 4 && !s.demo {
+        return crate::known_hosts::view(s);
     }
     if s.page == 5 {
         return logs(s);

@@ -180,6 +180,9 @@ impl State {
         self.switch(Tab::Terminal(self.sessions.len() - 1));
     }
     pub fn start(&mut self, i: usize, split: Option<bool>) {
+        self.start_with_auth(i, split, false);
+    }
+    fn start_with_auth(&mut self, i: usize, split: Option<bool>, manual: bool) {
         if self.locked() || i >= self.sessions.len() {
             return;
         }
@@ -221,7 +224,7 @@ impl State {
             return;
         };
         session.opening = true;
-        let credential = session.credential;
+        let credential = if manual { None } else { session.credential };
         let service = session.service.clone();
         let target = session.target.clone();
         thread::spawn(move || {
@@ -625,6 +628,10 @@ fn failed(s: &State, i: usize) -> El {
                         .child(label("Reconnect").color(color(IRON)))
                         .on_press(move |s: &mut State| s.start(i, None)),
                 )
+                .children(session.credential.is_some().then(|| {
+                    action("Connect manually")
+                        .on_press(move |s: &mut State| s.start_with_auth(i, None, true))
+                }))
                 .child(action("Cancel").on_press(move |s: &mut State| s.close(i))),
         )
 }
@@ -716,6 +723,16 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
                 .key("retry")
                 .on_press(move |s: &mut State| s.start(i, None)),
         );
+        if session.credential.is_some() {
+            toolbar = toolbar.child(
+                button(
+                    "Connect manually · Verify the server fingerprint before entering credentials",
+                    &KEY,
+                )
+                .key("manual-auth")
+                .on_press(move |s: &mut State| s.start_with_auth(i, None, true)),
+            );
+        }
     }
     if session.service == Service::Ssh && active.authenticated() {
         toolbar = toolbar.child(action("SFTP").key("files").on_press(move |s: &mut State| {

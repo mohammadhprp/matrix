@@ -5,6 +5,7 @@ mod credentials;
 mod hosts;
 mod icons;
 mod import;
+mod known_hosts;
 mod library;
 mod new_tab;
 mod search;

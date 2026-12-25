@@ -112,6 +112,9 @@ fn sidebar(s: &State) -> El {
                     s.secret_editor = None;
                     s.library.navigate();
                     s.draft = None;
+                    if i == 4 {
+                        s.refresh_known_hosts();
+                    }
                 }),
         );
     }
