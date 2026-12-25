@@ -1229,16 +1229,16 @@ impl State {
 fn pane_header(s: &State, local: bool) -> El {
     let data = &s.sftp;
     let mut header = row()
-        .h(48.)
-        .px(12.)
+        .h(46.)
+        .px(10.)
         .items_center()
-        .gap(8.)
+        .gap(6.)
         .fill(color(PANEL))
         .border_sides([0., 0., 1., 0.], color(SLATE));
     if local {
         header = header
-            .child(icon(&HOME, 16.).color(color(0x60a5fa)).key("local-icon"))
-            .child(label("Local").key("local-title"))
+            .child(icon(&HOME, 16.).color(color(SILVER)).key("local-icon"))
+            .child(title("Local").key("local-title"))
             .child(space().key("local-space"))
             .child(
                 button("Filter", &FILTER)
@@ -1260,6 +1260,11 @@ fn pane_header(s: &State, local: bool) -> El {
                             .key("local-upload")
                             .on_press(State::sftp_upload)
                     }),
+            )
+            .child(
+                button("Refresh local folder", &REFRESH)
+                    .key("local-refresh")
+                    .on_press(State::sftp_local_refresh),
             )
             .child(
                 row()
@@ -1284,8 +1289,20 @@ fn pane_header(s: &State, local: bool) -> El {
             &data.host_name
         };
         header = header
-            .child(icon(&HOST, 16.).color(color(0x60a5fa)).key("remote-icon"))
-            .child(label(name).min_w(0.).shrink().key("remote-title"))
+            .child(icon(&HOST, 16.).color(color(SILVER)).key("remote-icon"))
+            .child(title(name).min_w(0.).shrink().key("remote-title"))
+            .children(
+                (data.remote.is_some()
+                    && !data.connecting
+                    && data.remote.as_ref().is_some_and(|p| p.error.is_empty()))
+                .then(|| {
+                    status_dot(if data.demo { CAUTION } else { SILVER }).help(if data.demo {
+                        "Simulated remote"
+                    } else {
+                        "Remote folder loaded"
+                    })
+                }),
+            )
             .child(space().key("remote-space"))
             .children((data.remote.is_some() && !data.connecting).then(|| {
                 button("Filter", &FILTER)
@@ -1414,37 +1431,57 @@ fn breadcrumb(s: &State, local: bool) -> El {
             );
     }
     let segments = path_segments(path);
-    if segments.is_empty() {
-        bar = bar.child(meta("/"));
-    }
-    for (i, (name, segment_path)) in segments.into_iter().enumerate() {
-        if i > 0 {
-            bar = bar.child(icon(&CHEVRON_RIGHT, 11.).color(color(SMOKE)));
-        }
-        let target = segment_path.clone();
-        bar = bar.child(
-            row()
-                .role("button")
-                .focusable(true)
-                .label(name.clone())
-                .h(24.)
-                .px(5.)
-                .gap(4.)
-                .center()
-                .radius(5.)
-                .hover_fill(color(GRAPHITE))
-                .child(icon(&FOLDER, 13.).color(color(0x60a5fa)))
-                .child(label(&name).min_w(0.).shrink())
+    let mut crumbs = row()
+        .key("path-crumbs")
+        .items_center()
+        .gap(4.)
+        .min_w(0.)
+        .grow(1.)
+        .scroll_x()
+        .child(
+            button("Root folder", &HOME)
+                .size(24., 24.)
                 .on_press(move |s: &mut State| {
                     if local {
-                        s.sftp_local_goto(target.clone(), true)
+                        s.sftp_local_goto("/".into(), true)
                     } else {
-                        s.sftp_remote_goto(target.clone(), true)
+                        s.sftp_remote_goto("/".into(), true)
                     }
                 }),
         );
+    let count = segments.len();
+    for (i, (name, target)) in segments.into_iter().enumerate() {
+        let last = i + 1 == count;
+        crumbs = crumbs
+            .child(icon(&CHEVRON_RIGHT, 10.).color(color(SMOKE)))
+            .child(
+                row()
+                    .key(format!("crumb-{i}"))
+                    .role("button")
+                    .focusable(true)
+                    .label(name.clone())
+                    .help(target.clone())
+                    .h(24.)
+                    .px(5.)
+                    .center()
+                    .radius(5.)
+                    .fill(color(if last { WELL } else { PANEL }))
+                    .hover_fill(color(GRAPHITE))
+                    .child(
+                        label(&name)
+                            .max_w(140.)
+                            .color(color(if last { WHITE } else { SILVER })),
+                    )
+                    .on_press(move |s: &mut State| {
+                        if local {
+                            s.sftp_local_goto(target.clone(), true)
+                        } else {
+                            s.sftp_remote_goto(target.clone(), true)
+                        }
+                    }),
+            );
     }
-    bar
+    bar.child(crumbs)
 }
 
 fn path_segments(path: &str) -> Vec<(String, String)> {
@@ -1458,27 +1495,31 @@ fn path_segments(path: &str) -> Vec<(String, String)> {
     out
 }
 
+fn file_columns(width: f32) -> (f32, f32, Option<f32>) {
+    if width < 470. {
+        (104., 52., None)
+    } else {
+        (132., 64., Some(56.))
+    }
+}
+
 fn columns_header(width: f32) -> El {
-    let date_w = if width < 430. { 96. } else { 128. };
-    let size_w = if width < 430. { 48. } else { 62. };
-    let kind_w = if width < 430. { 44. } else { 58. };
+    let (date_w, size_w, kind_w) = file_columns(width);
     row()
         .h(30.)
         .px(12.)
         .items_center()
         .gap(8.)
-        .fill(color(PANEL))
+        .fill(color(BG))
         .border_sides([0., 0., 1., 0.], color(SLATE))
         .child(meta("Name").grow(1.).min_w(0.))
-        .child(meta("Date Modified").w(date_w))
+        .child(meta("Modified").w(date_w))
         .child(meta("Size").w(size_w))
-        .child(meta("Kind").w(kind_w))
+        .children(kind_w.map(|w| meta("Kind").w(w)))
 }
 
 fn file_row(entry: &FileEntry, index: usize, selected: bool, local: bool, width: f32) -> El {
-    let date_w = if width < 430. { 96. } else { 128. };
-    let size_w = if width < 430. { 48. } else { 62. };
-    let kind_w = if width < 430. { 44. } else { 58. };
+    let (date_w, size_w, kind_w) = file_columns(width);
     let glyph = if entry.is_dir || entry.parent {
         &FOLDER
     } else {
@@ -1502,11 +1543,16 @@ fn file_row(entry: &FileEntry, index: usize, selected: bool, local: bool, width:
         .role("button")
         .label(format!("{} {}", entry.name, entry.kind))
         .focusable(true)
-        .h(44.)
+        .h(40.)
         .px(12.)
         .items_center()
         .gap(8.)
+        .help(format!(
+            "{} · {} · {}",
+            entry.name, entry.kind, entry.modified
+        ))
         .fill(color(if selected { GRAPHITE } else { PANEL }))
+        .border_sides([0., 0., 1., 0.], color(BG))
         .hover_fill(color(GRAPHITE))
         .child(icon(glyph, 16.).color(color(tint)))
         .child(
@@ -1524,7 +1570,7 @@ fn file_row(entry: &FileEntry, index: usize, selected: bool, local: bool, width:
         )
         .child(meta(&entry.modified).w(date_w))
         .child(meta(&size).w(size_w))
-        .child(meta(&entry.kind).w(kind_w));
+        .children(kind_w.map(|w| meta(&entry.kind).w(w)));
     if local {
         row_el = row_el
             .on_press(move |s: &mut State| {
@@ -1797,9 +1843,8 @@ fn local_pane(s: &State, width: f32) -> El {
         .key("sftp-local")
         .w(width)
         .min_w(0.)
-        .h_full()
+        .min_h(0.)
         .fill(color(PANEL))
-        .border_sides([0., 0., 0., 1.], color(SLATE))
         .child(pane_header(s, true));
     if let Some(filter) = filter_row(s, true) {
         pane = pane.child(filter);
@@ -1817,7 +1862,7 @@ fn remote_pane(s: &State, width: f32) -> El {
         .key("sftp-remote")
         .w(width)
         .min_w(0.)
-        .h_full()
+        .min_h(0.)
         .fill(color(PANEL));
     if s.sftp.picker {
         return pane.child(host_picker(s));
@@ -1844,26 +1889,97 @@ fn remote_pane(s: &State, width: f32) -> El {
     pane.child(breadcrumb(s, false))
         .child(columns_header(width))
         .child(listing(s, false, width))
-        .children((!s.sftp.status.is_empty()).then(|| {
-            row()
-                .h(28.)
-                .px(12.)
-                .items_center()
-                .fill(color(PANEL))
-                .border_sides([1., 0., 0., 0.], color(SLATE))
-                .child(meta(&s.sftp.status).min_w(0.).shrink())
-        }))
+}
+
+fn selection_summary(pane: &Pane) -> String {
+    let count = pane.entries.iter().filter(|e| !e.parent).count();
+    if let Some(entry) = pane
+        .selected
+        .and_then(|i| pane.entries.get(i))
+        .filter(|e| !e.parent)
+    {
+        format!("{count} items · {}", entry.name)
+    } else {
+        format!("{count} items")
+    }
 }
 
 pub fn view(s: &State, (width, _height): (f32, f32)) -> El {
-    let half = (width / 2.).max(280.);
-    row()
+    let half = (width - 1.) / 2.;
+    let data = &s.sftp;
+    let remote_ready = data
+        .remote
+        .as_ref()
+        .is_some_and(|p| !p.path.is_empty() && p.error.is_empty());
+    let local_selected = data
+        .local
+        .selected
+        .and_then(|i| data.local.entries.get(i))
+        .is_some_and(|e| !e.parent && !e.is_dir && !e.is_link);
+    let remote_selected = data
+        .remote
+        .as_ref()
+        .and_then(|p| p.selected.and_then(|i| p.entries.get(i)))
+        .is_some_and(|e| !e.parent && !e.is_dir && !e.is_link);
+    let status = if !data.status.is_empty() {
+        data.status.as_str()
+    } else if remote_ready {
+        "Remote folder loaded"
+    } else {
+        "Choose a remote host to begin"
+    };
+    col()
         .key("sftp-view")
         .grow(1.)
         .min_h(0.)
         .fill(color(BG))
-        .child(local_pane(s, half))
-        .child(remote_pane(s, width - half))
+        .child(
+            row()
+                .grow(1.)
+                .min_h(0.)
+                .child(local_pane(s, half))
+                .child(el().key("sftp-divider").w(1.).h_full().fill(color(SLATE)))
+                .child(remote_pane(s, width - half - 1.)),
+        )
+        .child(
+            row()
+                .key("sftp-status")
+                .h(36.)
+                .px(12.)
+                .gap(10.)
+                .items_center()
+                .fill(color(PANEL))
+                .border_sides([1., 0., 0., 0.], color(SLATE))
+                .child(status_dot(if data.busy {
+                    CAUTION
+                } else if remote_ready && !data.demo {
+                    SILVER
+                } else {
+                    SMOKE
+                }))
+                .child(meta(status).min_w(0.).grow(1.).help(status.to_string()))
+                .child(meta(&selection_summary(&data.local)).max_w(132.))
+                .children(
+                    data.remote
+                        .as_ref()
+                        .map(|p| meta(&selection_summary(p)).max_w(132.)),
+                )
+                .children((remote_ready && !data.busy && local_selected).then(|| {
+                    hosts::action("Upload", &UPLOAD, false, false)
+                        .key("footer-upload")
+                        .on_press(State::sftp_upload)
+                }))
+                .children((remote_ready && !data.busy && remote_selected).then(|| {
+                    hosts::action("Download", &DOWNLOAD, false, false)
+                        .key("footer-download")
+                        .on_press(State::sftp_download)
+                }))
+                .children(data.busy.then(|| {
+                    session::action("Cancel")
+                        .key("footer-cancel")
+                        .on_press(State::sftp_disconnect)
+                })),
+        )
 }
 
 #[cfg(test)]
@@ -1871,6 +1987,12 @@ mod tests {
     use super::*;
 
     const LISTING: &str = "sftp> pwd\nRemote working directory: /home/demo\nsftp> ls -la\ndrwxr-xr-x ? deploy staff 96 Dec 25 10:19 .\ndrwxr-xr-x ? root admin 160 Sep 17 22:25 ..\n-rw-r--r-- 1 deploy staff 1840 Dec 24 16:10 release notes.txt\nlrwxr-xr-x 1 deploy staff 11 Dec 24 16:10 latest -> releases/2\ndrwxr-xr-x ? deploy staff 64 Dec 25 10:19 logs\nsftp> ";
+
+    #[test]
+    fn narrow_file_panes_keep_space_for_the_filename() {
+        assert_eq!(file_columns(390.), (104., 52., None));
+        assert_eq!(file_columns(580.), (132., 64., Some(56.)));
+    }
 
     #[test]
     fn parses_openssh_batch_listing_with_spaces_and_links() {

@@ -37,6 +37,7 @@ glyph!(MINUS, "M5 12h14");
 glyph!(BOOKMARK, "M5 3h14v18l-7-5-7 5z");
 glyph!(DOWN, "M5 9l7 7 7-7");
 glyph!(UP, "M5 16l7-7 7 7");
+glyph!(TRASH, "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6");
 glyph!(CLOSE, "M6 6l12 12M6 18L18 6");
 glyph!(SEARCH, "M10 3a7 7 0 1 0 .01 0M15 15l6 6");
 glyph!(TERMINAL, "M4 5l7 7-7 7M13 18h7");

@@ -76,6 +76,13 @@ jobs:
           codesign --verify --strict --verbose=2 dist/matrix.app
           hdiutil verify dist/matrix.dmg
           file dist/matrix.app/Contents/MacOS/matrix
+          # Validate the actual packaged app, not only the staging bundle.
+          mount=$(mktemp -d "$RUNNER_TEMP/matrix-dmg.XXXXXXXX")
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/matrix.dmg
+          trap 'hdiutil detach "$mount" || true; rmdir "$mount" || true' EXIT
+          test -x "$mount/matrix.app/Contents/MacOS/matrix"
+          codesign --verify --strict "$mount/matrix.app"
+          lipo -verify_arch arm64 "$mount/matrix.app/Contents/MacOS/matrix"
           echo 'This is an ad-hoc signed personal preview, not a notarized public release.' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

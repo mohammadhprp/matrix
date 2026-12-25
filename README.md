@@ -4,7 +4,7 @@ A native, keyboard-first SSH client for macOS built with Rust, [Blood](https://g
 
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
 
-![matrix on macOS](assets/hosts.png)
+![matrix hosts and groups in demo mode](assets/hosts.png)
 
 **Experimental.** matrix uses your local OpenSSH client and stores credentials in macOS Keychain. Local vault metadata is unencrypted until you set a passphrase in Settings → Vault. Encrypted iCloud Drive snapshots include passwords and keys by default; keep the passphrase safe because it cannot be recovered.
 

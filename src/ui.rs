@@ -8,17 +8,26 @@ use rune::{Color, Cx, El, Icon, TextStyle, col, el, icon, row, text};
 pub fn color(hex: u32) -> Color {
     Color::srgb(hex)
 }
-pub const BG: u32 = 0x040506;
-pub const PANEL: u32 = 0x07080a;
-pub const WELL: u32 = 0x111214;
-pub const GRAPHITE: u32 = 0x1b1c1e;
-pub const SLATE: u32 = 0x2f3031;
-pub const BORDER: u32 = 0x363739;
-pub const IRON: u32 = 0x454647;
-pub const SMOKE: u32 = 0x6a6b6c;
-pub const SILVER: u32 = 0x9c9c9d;
-pub const MIST: u32 = 0xe6e6e6;
-pub const WHITE: u32 = 0xffffff;
+// A restrained cool-charcoal hierarchy keeps the chrome legible without
+// competing with the terminal or the colored operating-system tiles.
+pub const BG: u32 = 0x13161c;
+pub const TERMINAL_BG: u32 = 0x0b0d11;
+pub const SIDEBAR_WIDTH: f32 = 188.;
+pub const TOPBAR_HEIGHT: f32 = 46.;
+pub const NOTICE_HEIGHT: f32 = 32.;
+pub const LIVE: u32 = 0x4ade80;
+pub const CAUTION: u32 = 0xfbbf24;
+pub const ERROR: u32 = 0xf87171;
+pub const PANEL: u32 = 0x191d24;
+pub const WELL: u32 = 0x212631;
+pub const GRAPHITE: u32 = 0x292f3b;
+pub const SLATE: u32 = 0x323945;
+pub const BORDER: u32 = 0x3e4756;
+pub const IRON: u32 = 0x505764;
+pub const SMOKE: u32 = 0x818a99;
+pub const SILVER: u32 = 0xa8b0bf;
+pub const MIST: u32 = 0xe0e5ed;
+pub const WHITE: u32 = 0xf3f5fa;
 
 pub fn badge(value: &str) -> El {
     row()
@@ -54,6 +63,9 @@ pub fn meta(value: &str) -> El {
         .font(TextStyle::new(12., 400.))
         .color(color(SILVER))
 }
+pub fn status_dot(tint: u32) -> El {
+    el().size(7., 7.).radius(4.).fill(color(tint))
+}
 pub fn title(value: &str) -> El {
     label(value).font(TextStyle::new(14., 600.))
 }
@@ -84,21 +96,32 @@ const NAV: [(&str, &Icon); 6] = [
 
 fn sidebar(s: &State) -> El {
     let mut panel = col()
-        .w(168.)
+        .w(SIDEBAR_WIDTH)
         .h_full()
         .fill(color(PANEL))
-        .px(8.)
-        .py(12.)
-        .gap(6.)
-        .border_sides([0., 1., 0., 0.], color(SLATE));
+        .px(10.)
+        .py(14.)
+        .gap(5.)
+        .border_sides([0., 1., 0., 0.], color(SLATE))
+        .child(
+            row()
+                .h(26.)
+                .px(8.)
+                .items_center()
+                .child(meta("VAULT").font(TextStyle::new(10., 600.)))
+                .child(space())
+                .child(
+                    meta(if s.demo { "Preview" } else { "Local" }).font(TextStyle::new(10., 400.)),
+                ),
+        );
     for (i, (name, glyph)) in NAV.into_iter().enumerate() {
         let selected = i == s.page;
         panel = panel.child(
             row()
-                .h(34.)
+                .h(38.)
                 .items_center()
-                .gap(10.)
-                .px(8.)
+                .gap(11.)
+                .px(10.)
                 .radius(8.)
                 .role("button")
                 .label(name)
@@ -106,7 +129,12 @@ fn sidebar(s: &State) -> El {
                 .fill(color(if selected { GRAPHITE } else { PANEL }))
                 .hover_fill(color(if selected { GRAPHITE } else { WELL }))
                 .child(icon(glyph, 16.).color(color(if selected { WHITE } else { SILVER })))
-                .child(label(name).color(color(if selected { WHITE } else { MIST })))
+                .child(label(name).min_w(0.).grow(1.).color(color(if selected {
+                    WHITE
+                } else {
+                    SILVER
+                })))
+                .children(selected.then(|| el().size(3., 16.).radius(2.).fill(color(LIVE))))
                 .on_press(move |s: &mut State| {
                     s.page = i;
                     s.secret_editor = None;
@@ -118,7 +146,23 @@ fn sidebar(s: &State) -> El {
                 }),
         );
     }
-    panel
+    panel.child(space()).child(
+        row()
+            .key("vault-settings")
+            .h(38.)
+            .px(10.)
+            .gap(10.)
+            .items_center()
+            .radius(8.)
+            .role("button")
+            .label("Settings")
+            .focusable(true)
+            .hover_fill(color(GRAPHITE))
+            .child(icon(&SETTINGS, 16.).color(color(SILVER)))
+            .child(label("Settings").color(color(MIST)).grow(1.))
+            .child(meta("⌘,"))
+            .on_press(|s: &mut State| crate::settings::open(s, 0)),
+    )
 }
 
 fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
@@ -140,12 +184,12 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         (glyph, SILVER)
     };
     let mut item = row()
-        .h(30.)
+        .h(32.)
         .items_center()
-        .gap(8.)
-        .px(12.)
+        .gap(7.)
+        .px(10.)
         .radius(8.)
-        .fill(color(if active { GRAPHITE } else { WELL }))
+        .fill(color(if active { GRAPHITE } else { PANEL }))
         .border(1., color(if active { BORDER } else { PANEL }))
         .hover_fill(color(GRAPHITE))
         .role("button")
@@ -154,7 +198,7 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         .child(icon(glyph, 15.).color(color(tint)))
         .child(
             label(name)
-                .max_w(130.)
+                .max_w(142.)
                 .color(color(if active { WHITE } else { SILVER })),
         )
         .on_press(move |s: &mut State| s.switch(kind));
@@ -209,7 +253,7 @@ fn bar(s: &State, inset: f32) -> El {
         );
     }
     row()
-        .h(46.)
+        .h(TOPBAR_HEIGHT)
         .pl(inset + 12.)
         .pr(16.)
         .gap(8.)
@@ -234,16 +278,14 @@ fn bar(s: &State, inset: f32) -> El {
             }),
         )
         .child(space().h_full().min_w(20.).window_drag())
-        .child(badge(if !s.notice.is_empty() {
-            &s.notice
+        .child(badge(if s.demo {
+            "Demo mode"
+        } else if s.db.as_ref().is_some_and(|db| db.protected()) {
+            "Encrypted vault"
         } else if s.db.is_some() {
             "Local vault"
         } else {
-            if s.demo {
-                "Layout preview"
-            } else {
-                "Vault offline"
-            }
+            "Vault offline"
         }))
 }
 
@@ -256,7 +298,7 @@ fn terminal(s: &State, i: usize, name: &str) -> El {
             .px(16.)
             .py(16.)
             .gap(12.)
-            .fill(color(BG))
+            .fill(color(TERMINAL_BG))
             .child(meta("Terminal preview · No shell connected"))
             .child(
                 row()
@@ -281,8 +323,12 @@ fn terminal(s: &State, i: usize, name: &str) -> El {
                 .h(38.)
                 .px(12.)
                 .items_center()
-                .gap(6.)
+                .gap(8.)
+                .fill(color(PANEL))
+                .border_sides([0., 0., 1., 0.], color(SLATE))
+                .child(icon(&TERMINAL, 16.).color(color(SILVER)))
                 .child(label(name))
+                .child(meta("Simulated session"))
                 .child(space())
                 .child(button("Open SFTP", &FOLDER).on_press(move |s: &mut State| {
                     let Some(id) = s.sessions.get(i).and_then(|v| v.host) else {
@@ -364,11 +410,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(crate::session::action("Unlock").on_press(State::vault_action))
             .child(meta(&s.notice));
     }
-    let width = cx.window_size().0;
+    let (width, height) = cx.window_size();
+    let notice_height = if s.notice.is_empty() {
+        0.
+    } else {
+        NOTICE_HEIGHT
+    };
+    let viewport = (width, height - notice_height);
     let body = match s.tab {
         Tab::New => crate::new_tab::view(s),
         Tab::Vaults => {
-            let available = width - if s.collapsed { 0. } else { 168. };
+            let available = width - if s.collapsed { 0. } else { SIDEBAR_WIDTH };
             row()
                 .key("vaults")
                 .grow(1.)
@@ -380,7 +432,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     crate::library::view(s, available).key(format!("page-{}", s.page))
                 })
         }
-        Tab::Sftp => crate::sftp::view(s, cx.window_size()).key("sftp"),
+        Tab::Sftp => crate::sftp::view(s, viewport).key("sftp"),
         Tab::Terminal(i)
             if s.demo
                 && s.sessions
@@ -389,7 +441,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         {
             terminal(s, i, &s.sessions[i].name).key(format!("terminal-{i}"))
         }
-        Tab::Terminal(i) => crate::session::view(s, i, cx.window_size()).key(format!(
+        Tab::Terminal(i) => crate::session::view(s, i, viewport).key(format!(
             "terminal-{}-{}",
             s.sessions.get(i).map_or(0, |v| v.id),
             s.sessions.get(i).map_or(0, |v| v.panes.len())
@@ -401,5 +453,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(color(BG))
         .child(bar(s, cx.titlebar_inset()))
         .child(body)
+        .children((!s.notice.is_empty()).then(|| {
+            row()
+                .key("notice-bar")
+                .h(NOTICE_HEIGHT)
+                .px(12.)
+                .items_center()
+                .gap(10.)
+                .fill(color(PANEL))
+                .border_sides([1., 0., 0., 0.], color(SLATE))
+                .child(icon(&HOST, 14.).color(color(SILVER)))
+                .child(meta(&s.notice).min_w(0.).grow(1.).help(s.notice.clone()))
+                .child(
+                    button("Dismiss notice", &CLOSE)
+                        .size(24., 24.)
+                        .on_press(|s: &mut State| s.notice.clear()),
+                )
+        }))
         .on_paste(|s: &mut State, v, _| crate::session::paste(s, v))
 }

@@ -16,7 +16,7 @@ Fast, private, keyboard-first, and free from mandatory accounts or subscriptions
 
 **Design direction**
 
-Follow the layout and interaction patterns of Termius. Adapt Raycast’s near-black canvas, hairline borders, inset highlights, and rounded controls to a compact native desktop window. Keep the existing green digital rain, SF Pro interface, and OpenMono terminal.
+Follow the layout and interaction patterns of Termius. Use Termius-style flat, softly rounded cards, compact chrome and a cool charcoal hierarchy. Keep the terminal noticeably darker than the vault and file panes. Keep the existing green digital rain, SF Pro interface, and OpenMono terminal.
 
 The interface should feel like a native macOS developer tool. Clean, compact, quiet, and precise. Avoid exaggerated cyberpunk aesthetics.
 
@@ -24,17 +24,18 @@ The interface should feel like a native macOS developer tool. Clean, compact, qu
 
 | Color | Hex | Usage |
 |---|---|---|
-| Void Black | `#040506` | Main canvas and terminal background |
-| Ink | `#07080A` | Title bar, sidebar, cards, and editor drawer |
-| Obsidian | `#111214` | Recessed fields, secondary actions, and card hover |
-| Graphite | `#1B1C1E` | Selected navigation, badges, and icon backgrounds |
-| Slate | `#2F3031` | Dividers and secondary button outlines |
-| Border | `#363739` | Card, tab, and input outlines |
-| Iron | `#454647` | Text and icons on light buttons; hovered card outlines |
-| Smoke | `#6A6B6C` | Inactive indicators |
-| Ash | `#9C9C9D` | Secondary text, inactive labels, and placeholders |
-| Mist | `#E6E6E6` | Primary button fill and high-contrast icons |
-| Pure White | `#FFFFFF` | Headings, primary text, and active labels |
+| Void Black | `#13161C` | Main canvas |
+| Terminal Ink | `#0B0D11` | Terminal canvas |
+| Ink | `#191D24` | Title bar, sidebar, cards, and editor drawer |
+| Obsidian | `#212631` | Recessed fields, secondary actions, and card hover |
+| Graphite | `#292F3B` | Selected navigation, badges, and icon backgrounds |
+| Slate | `#323945` | Dividers and secondary button outlines |
+| Border | `#3E4756` | Card, tab, and input outlines |
+| Iron | `#505764` | Text and icons on light buttons; hovered card outlines |
+| Smoke | `#818A99` | Inactive indicators |
+| Ash | `#A8B0BF` | Secondary text, inactive labels, and placeholders |
+| Mist | `#E0E5ED` | Primary button fill and high-contrast icons |
+| Pure White | `#F3F5FA` | Headings, primary text, and active labels |
 | Matrix Green | `#00FF66` | Logo and terminal cursor |
 | Active Green | `#4ADE80` | Connected states |
 | Amber | `#FBBF24` | Warnings |
@@ -45,7 +46,7 @@ Green is the only brand accent. Reserve amber and red for warnings and failures.
 ## Spacing and surfaces
 
 - Start with an 8px spacing unit. Use 24px dashboard margins, 16px card insets, 12px grid gaps, and 8px between related controls.
-- Give compact grid cards a 12px radius, a 1px outline, a white 5% inset highlight along the top, and a black 20% inset shade along the bottom.
+- Give compact grid cards a 60px height, 11px radius, flat charcoal fill and a subtle outline only on hover or selection.
 - Use 8px corners for buttons, tabs, navigation rows, list rows, and input fields. Use 6px corners for small count and shortcut badges.
 - Use rounded square icon tiles to distinguish operating systems and groups. Keep green connection indicators separate from the icon.
 - Use Mist with Iron text for New Host and Save. Use Obsidian with a Slate outline for secondary actions. Lighten the surface or edge on hover.
@@ -79,7 +80,7 @@ Support draggable tabs, split terminals, and keyboard navigation.
 
 ### Sidebar
 
-A collapsible 168px navigation panel with lightweight outline icons.
+A collapsible 188px navigation panel with lightweight outline icons.
 
 - Hosts
 - Keychain
@@ -94,12 +95,12 @@ Open Settings from the matrix application menu with ⌘,. Use a separate window 
 
 Follow the attached Termius reference closely.
 
-- Full-width search and quick-connect field.
+- Search and quick-connect integrated into the toolbar at regular widths, full-width at compact sizes.
 - Compact toolbar with New Host, New Group, and Local Terminal.
 - Groups displayed above individual hosts.
 - Responsive grid and list views.
 - Host cards with operating system icon, display name, username, and connection status.
-- Right-side drawer for creating and editing hosts.
+- Right-side drawer for creating and editing hosts; full content-width editor in narrow windows. Connection fields precede optional metadata.
 
 Allow at least 278px per grid card where space permits. Recalculate the column count when the sidebar or editor changes width. Keep a single column in narrow spaces.
 

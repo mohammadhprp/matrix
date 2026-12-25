@@ -240,11 +240,11 @@ impl Terminal {
             .grow(1.)
             .px(8.)
             .py(8.)
-            .fill(color(BG))
+            .fill(color(TERMINAL_BG))
             .border(1., color(if focused { SLATE } else { PANEL }));
         let mut line_el = row().h(line).items_center();
         let mut run = String::new();
-        let mut prev = (MIST, BG, false);
+        let mut prev = (MIST, TERMINAL_BG, false);
         let mut cells = 0;
         // Batch adjacent cells of identical style into a single shaped text run.
         let draw = |s: String, (fg, bg, bold), len: usize| {
@@ -258,7 +258,7 @@ impl Terminal {
         for item in content.display_iter {
             let c = item.cell;
             let mut fg = ink(c.fg, MIST);
-            let mut bg = ink(c.bg, BG);
+            let mut bg = ink(c.bg, TERMINAL_BG);
             if c.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
             }
@@ -268,7 +268,7 @@ impl Terminal {
                 && self.exit().is_none()
             {
                 bg = 0x40db88;
-                fg = BG
+                fg = TERMINAL_BG
             }
             let style = (fg, bg, c.flags.contains(Flags::BOLD));
             if style != prev && cells > 0 {
@@ -286,7 +286,7 @@ impl Terminal {
                 }
             }
             if item.point.column.0 + 1 == usize::from(cols) {
-                if bg == BG {
+                if bg == TERMINAL_BG {
                     run.truncate(run.trim_end().len())
                 }
                 if !run.is_empty() {

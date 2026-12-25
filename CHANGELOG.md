@@ -4,6 +4,8 @@
 
 ### Added
 
+- Remove saved hosts with explicit confirmation while keeping reusable credentials and guarding active sessions.
+
 - Read-only OpenSSH known-host fingerprints, including hashed entries and revoked/CA markers, with search and refresh. Connect manually after a saved-password failure to verify first-contact host keys without modifying credentials.
 
 - Import literal aliases from the active local OpenSSH config without copying passwords, keys, or running config commands. Existing hosts are never overwritten.
@@ -20,7 +22,7 @@
 - Drag-to-install DMG, ZIP archive, SHA-256 checksums, and a detached ZIP signature for maintainer builds.
 - Blood core for responsive grid sizing, search ranking, and result navigation, linked automatically by Cargo.
 - Store hosts, groups and library entries in local SQLite. Add manual encrypted iCloud Drive snapshots and conflict checks when merging additions.
-- Open a searchable New Tab with +, ⌘T or ⌘K. Reveal host editing on hover or focus. Refresh the Dock icon and dashboard screenshot.
+- Open a searchable New Tab with +, ⌘T or ⌘K. Show accessible host editing controls. Refresh the Dock icon and dashboard screenshot.
 - Embedded terminal tabs using the system OpenSSH client in a native PTY, with splits, scrollback, resize, Unicode, bracketed paste, paste review, reconnect, and clean child cleanup.
 - SFTP and loopback local, remote, and dynamic forwarding handoffs from a session.
 - Reusable password and private-key credentials in macOS Keychain, private-key file import with optional passphrase, validation, and a host credential picker.
@@ -30,6 +32,10 @@
 - Revision-checked parameterized SQLite writes through `rusqlite`, with rollback when persistence fails.
 
 ### Changed
+
+- Refine the vault chrome, host cards, tabs and quick-connect with a cool charcoal Termius-inspired visual hierarchy, responsive toolbar, visible settings and import actions, and a full-width editor at compact window sizes.
+- Make connection setup and authenticated state explicit; keep the terminal darker than the vault. Improve SFTP column widths, breadcrumb navigation, split divider and transfer status.
+- Move long notices outside the title bar so they do not crowd session tabs.
 
 - Move preferences and About into a native Settings window. Add compact vault views, a host details drawer, snippet packages, and a connection preview.
 - Use the lowercase name `matrix` throughout the app and macOS distribution.

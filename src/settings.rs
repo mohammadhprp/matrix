@@ -28,7 +28,7 @@ pub fn install(mut app: App<State>) -> App<State> {
         )
 }
 
-fn open(s: &mut State, page: usize) {
+pub fn open(s: &mut State, page: usize) {
     s.preferences = page;
     if let Some(window) = &s.settings {
         window.open();

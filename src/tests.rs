@@ -104,6 +104,7 @@ fn tags_are_trimmed_deduplicated_and_rounded_trip() {
         vec!["prod", "staging"]
     );
     let mut d = Draft {
+        deleting: false,
         credential: None,
         picking: None,
         group_open: false,
@@ -140,7 +141,7 @@ fn host_cards_and_os_labels_follow_the_selected_os() {
     assert_eq!(crate::hosts::os_label("macOS"), "macOS");
     assert_eq!(crate::hosts::os_label("freebsd"), "FreeBSD");
     assert_eq!(crate::hosts::os_label("Windows"), "Windows");
-    assert_eq!(crate::hosts::os_label("SSH"), "Ubuntu");
+    assert_eq!(crate::hosts::os_label("SSH"), "Generic");
 }
 
 #[test]
@@ -258,4 +259,27 @@ fn identities_and_public_keys_validate() {
     );
     assert_eq!(s.identities.len(), 3);
     assert_eq!(s.identities[0].credential, Some(1));
+}
+
+#[test]
+fn removing_saved_host_requires_confirmation_and_preserves_credentials() {
+    let mut s = State::new();
+    let old_count = s.hosts.len();
+    let old_credential_count = s.credentials.len();
+    let removed = s.hosts[0].id;
+    s.edit(Editor::Host(Some(0)));
+    s.remove_saved_host();
+    assert_eq!(s.hosts.len(), old_count);
+    assert!(s.draft.as_ref().unwrap().deleting);
+    s.remove_saved_host();
+    assert_eq!(s.hosts.len(), old_count - 1);
+    assert_eq!(s.credentials.len(), old_credential_count);
+    assert!(!s.hosts.iter().any(|h| h.id == removed));
+    assert!(s.recent.iter().all(|i| *i < s.hosts.len()));
+    assert!(s.draft.is_none());
+    s.sftp_connect_host(0);
+    s.edit(Editor::Host(Some(0)));
+    s.remove_saved_host();
+    assert_eq!(s.hosts.len(), old_count - 1);
+    assert!(!s.draft.as_ref().unwrap().deleting);
 }

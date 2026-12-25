@@ -31,6 +31,7 @@ pub enum Editor {
 }
 
 pub struct Draft {
+    pub deleting: bool,
     pub credential: Option<u64>,
     pub picking: Option<bool>,
     pub group_open: bool,
@@ -287,6 +288,7 @@ impl State {
         self.secret_editor = None;
         self.identity_editor = None;
         self.draft = Some(Draft {
+            deleting: false,
             credential: host.and_then(|h| h.credential),
             picking: None,
             group_open: false,
@@ -317,8 +319,52 @@ impl State {
         });
     }
 
+    /// Remove only a saved host record, never its credentials or a remote file.
+    /// The editor requires an explicit second press before applying the change.
+    pub fn remove_saved_host(&mut self) {
+        if self.locked() {
+            return;
+        }
+        let Some(draft) = &mut self.draft else {
+            return;
+        };
+        let Editor::Host(Some(index)) = draft.editor else {
+            return;
+        };
+        let Some(host) = self.hosts.get(index) else {
+            return;
+        };
+        if self.sessions.iter().any(|s| s.host == Some(host.id)) || self.sftp.host == Some(host.id)
+        {
+            self.notice = "Close this host’s tabs and disconnect SFTP before removing it".into();
+            return;
+        }
+        if !draft.deleting {
+            draft.deleting = true;
+            return;
+        }
+        let host = self.hosts.remove(index);
+        if !self.persist() {
+            self.hosts.insert(index, host);
+            return;
+        }
+        self.recent.retain(|i| *i != index);
+        for i in &mut self.recent {
+            if *i > index {
+                *i -= 1;
+            }
+        }
+        self.reindex();
+        self.selected = -1;
+        self.draft = None;
+        self.notice = "Saved host removed · Credentials kept".into();
+    }
+
     pub fn save(&mut self) {
         let Some(d) = &self.draft else { return };
+        if d.deleting {
+            return;
+        }
         let mut name = d.name.text.trim().to_string();
         if name.is_empty() && matches!(d.editor, Editor::Host(_)) {
             name = d.address.text.trim().into()
@@ -457,6 +503,9 @@ pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
                 d.group_open = false;
                 d.os_open = false;
             }
+        }
+        Key::Escape if s.draft.as_ref().is_some_and(|d| d.deleting) => {
+            s.draft.as_mut().unwrap().deleting = false;
         }
         Key::Escape if s.draft.is_some() => s.draft = None,
         Key::Enter

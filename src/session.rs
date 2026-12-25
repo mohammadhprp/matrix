@@ -700,15 +700,37 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
     } else {
         "Authenticating · Respond in terminal".into()
     };
+    let authenticated = active.authenticated();
+    let status_color = if active.exit().is_some() || session.phase == Phase::Failed {
+        ERROR
+    } else if authenticated {
+        LIVE
+    } else {
+        CAUTION
+    };
     let mut toolbar = row()
         .h(42.)
         .items_center()
         .gap(6.)
         .px(10.)
         .fill(color(PANEL))
-        .child(badge(session.service.title()))
-        .child(label(&session.endpoint()).min_w(0.).shrink())
-        .child(meta(&status))
+        .border_sides([0., 0., 1., 0.], color(SLATE))
+        .child(rune::icon(&TERMINAL, 16.).color(color(SILVER)))
+        .child(
+            label(&session.name)
+                .min_w(0.)
+                .shrink()
+                .help(session.endpoint()),
+        )
+        .child(
+            meta(&session.endpoint())
+                .min_w(0.)
+                .shrink()
+                .max_w(220.)
+                .help(session.endpoint()),
+        )
+        .child(status_dot(status_color))
+        .child(meta(&status).min_w(0.).shrink().help(status.clone()))
         .child(space());
     if !active.authenticated() && active.exit().is_none() {
         toolbar = toolbar.child(
@@ -784,7 +806,7 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
         )
     }
     let mut body = col().grow(1.).min_h(0.).child(toolbar);
-    let mut height = h - 88.;
+    let mut height = h - TOPBAR_HEIGHT - 42.;
     if let Some(paste) = &session.pending {
         height -= 42.;
         body = body.child(
@@ -818,12 +840,14 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
         )
     }
     let mut panes = if session.vertical { col() } else { row() };
+    panes = panes.gap(1.).fill(color(SLATE));
     let count = session.panes.len() as f32;
+    let seam = (count - 1.).max(0.);
     for (j, p) in session.panes.iter().enumerate() {
         let (width, height) = if session.vertical {
-            (w, height / count)
+            (w, (height - seam) / count)
         } else {
-            (w / count, height)
+            ((w - seam) / count, height)
         };
         panes = panes.child(
             p.view(width, height, s.font_size as f32, session.focused == j)

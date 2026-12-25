@@ -40,10 +40,10 @@ pub fn host_style(os: &str) -> (&'static Icon, u32) {
         (&FREEBSD, 0xa31d33)
     } else if os.contains("windows") {
         (&WINDOWS, 0x2a6bb8)
-    } else if os.contains("generic") {
-        (&HOST, 0x214569)
-    } else {
+    } else if os.contains("ubuntu") {
         (&UBUNTU, 0xe95420)
+    } else {
+        (&HOST, 0x214569)
     }
 }
 
@@ -57,49 +57,126 @@ pub fn os_label(os: &str) -> &'static str {
         "FreeBSD"
     } else if os.contains("windows") {
         "Windows"
-    } else if os.contains("generic") {
-        "Generic"
-    } else {
+    } else if os.contains("ubuntu") {
         "Ubuntu"
+    } else {
+        "Generic"
     }
 }
 
-fn toolbar(s: &State, width: f32) -> El {
-    let compact = width < 512.;
+fn search_box(s: &State) -> El {
     row()
+        .key("hosts-search")
+        .h(34.)
+        .min_w(0.)
+        .grow(1.)
+        .px(10.)
         .items_center()
         .gap(8.)
+        .fill(color(BG))
+        .radius(8.)
+        .border(1., color(SLATE))
+        .child(icon(&SEARCH, 16.).color(color(SILVER)))
+        .child(
+            text_input(&s.query, TextStyle::new(13., 400.))
+                .key("search")
+                .label("Search hosts")
+                .single_line()
+                .align_y(Align::Center)
+                .h(30.)
+                .min_w(0.)
+                .grow(1.)
+                .color(color(WHITE))
+                .placeholder("Search or ssh user@host…", color(SILVER))
+                .on_edit(|s: &mut State| &mut s.query),
+        )
+        .children((!s.query.text.is_empty()).then(|| {
+            button("Clear search", &CLOSE)
+                .size(22., 22.)
+                .on_press(|s: &mut State| s.query = TextEdit::new(""))
+        }))
+        .child(
+            row()
+                .h(24.)
+                .px(8.)
+                .radius(6.)
+                .center()
+                .role("button")
+                .focusable(true)
+                .label("Connect")
+                .fill(color(if s.query.text.trim().is_empty() {
+                    BG
+                } else {
+                    GRAPHITE
+                }))
+                .hover_fill(color(GRAPHITE))
+                .child(meta("↵").color(color(if s.query.text.trim().is_empty() {
+                    SMOKE
+                } else {
+                    WHITE
+                })))
+                .on_press(State::quick),
+        )
+}
+
+fn toolbar(s: &State, width: f32, inline_search: bool) -> El {
+    let compact = width < 512.;
+    let controls = row()
+        .items_center()
+        .gap(6.)
         .child(
             action("New Host", &PLUS, compact, true)
+                .key("new-host")
                 .on_press(|s: &mut State| s.edit(Editor::Host(None))),
         )
         .child(
             action("New Group", &FOLDER, compact, false)
+                .key("new-group")
                 .on_press(|s: &mut State| s.edit(Editor::Group)),
         )
-        .child(action("Terminal", &TERMINAL, compact, false).on_press(State::local))
         .child(
-            action("Import SSH config", &DOWNLOAD, true, false).on_press(State::import_ssh_aliases),
+            action("Terminal", &TERMINAL, compact, false)
+                .key("local-terminal")
+                .on_press(State::local),
         )
-        .child(space())
         .child(
-            row()
-                .px(2.)
-                .py(2.)
-                .radius(8.)
-                .fill(color(WELL))
-                .border(1., color(SLATE))
-                .child(
-                    button("Grid view", &GRID)
-                        .fill(color(if s.list { WELL } else { SLATE }))
-                        .on_press(|s: &mut State| s.list = false),
-                )
-                .child(
-                    button("List view", &LIST)
-                        .fill(color(if s.list { SLATE } else { WELL }))
-                        .on_press(|s: &mut State| s.list = true),
-                ),
+            action("Import", &DOWNLOAD, compact, false)
+                .help("Import SSH config aliases")
+                .key("import-ssh")
+                .on_press(State::import_ssh_aliases),
+        );
+    let view = row()
+        .key("view-mode")
+        .px(2.)
+        .py(2.)
+        .radius(8.)
+        .fill(color(BG))
+        .border(1., color(SLATE))
+        .child(
+            button("Grid view", &GRID)
+                .fill(color(if s.list { BG } else { GRAPHITE }))
+                .on_press(|s: &mut State| s.list = false),
         )
+        .child(
+            button("List view", &LIST)
+                .fill(color(if s.list { GRAPHITE } else { BG }))
+                .on_press(|s: &mut State| s.list = true),
+        );
+    let main = row()
+        .items_center()
+        .gap(10.)
+        .child(controls)
+        .child(if inline_search {
+            search_box(s)
+        } else {
+            space()
+        })
+        .child(view);
+    if inline_search {
+        main
+    } else {
+        col().gap(10.).child(search_box(s)).child(main)
+    }
 }
 
 pub fn grid(items: Vec<El>, columns: usize, width: f32) -> El {
@@ -126,27 +203,15 @@ pub fn tile(glyph: &'static Icon, tint: u32) -> El {
 }
 
 pub fn card(name: &str) -> El {
-    let edge = |y, color| rune::Shadow {
-        x: 0.,
-        y,
-        blur: 0.,
-        spread: 0.,
-        color,
-        inset: true,
-    };
     row()
         .items_center()
         .gap(12.)
         .px(12.)
-        .h(56.)
-        .radius(12.)
+        .h(60.)
+        .radius(11.)
         .fill(color(WELL))
-        .box_shadows_slice(&[
-            edge(1., color(WHITE).alpha(0.05)),
-            edge(-1., color(0).alpha(0.2)),
-        ])
-        .border(1., color(GRAPHITE))
-        .hover_border(color(IRON))
+        .border(1., color(WELL))
+        .hover_border(color(BORDER))
         .hover_fill(color(GRAPHITE))
         .role("button")
         .label(name.to_owned())
@@ -164,45 +229,77 @@ pub fn host_subtitle(host: &crate::app::Host) -> String {
     parts.join(", ")
 }
 
-fn host_card(s: &State, i: usize) -> El {
+fn host_card(s: &State, i: usize, width: f32) -> El {
     let host = &s.hosts[i];
     let (glyph, tint) = host_style(&host.os);
     let active = s
         .sessions
         .iter()
-        .any(|v| v.host == Some(host.id) && v.panes.iter().any(|p| p.exit().is_none()));
+        .any(|v| v.host == Some(host.id) && v.connected());
+    let connecting = s
+        .sessions
+        .iter()
+        .any(|v| v.host == Some(host.id) && v.phase == crate::session::Phase::Connecting);
     let detail = host_subtitle(host);
-    let details = if s.list {
-        row().items_center().gap(16.)
-    } else {
-        col().gap(4.)
-    };
-    card(&host.name)
-        .key(format!("host-{i}"))
+    let endpoint = crate::ssh::Destination::from_host(host).label();
+    let selected = matches!(s.draft.as_ref().map(|d| &d.editor),
+        Some(Editor::Host(Some(index))) if *index == i);
+    let mut item = card(&host.name)
+        .key(format!("host-{}", host.id))
+        .help(endpoint.clone())
         .hover_group_focus()
-        .border(1.,color(if matches!(s.draft.as_ref().map(|d|&d.editor),Some(Editor::Host(Some(index))) if *index==i){0x4ade80}else{GRAPHITE}))
-        .child(tile(glyph,tint).help(os_label(&host.os)))
+        .border(1., color(if selected { LIVE } else { WELL }))
+        .child(tile(glyph, tint).help(os_label(&host.os)))
         .child(
-            details
+            col()
                 .min_w(0.)
                 .grow(1.)
+                .gap(4.)
                 .child(
                     row()
                         .items_center()
-                        .gap(8.)
+                        .gap(6.)
                         .min_w(0.)
-                        .shrink()
-                        .child(label(&host.name).min_w(0.).shrink())
-                        .children(active.then(|| badge("Open").key("open"))),
+                        .child(
+                            label(&host.name)
+                                .font(TextStyle::new(14., 500.))
+                                .min_w(0.)
+                                .shrink(),
+                        )
+                        .children(
+                            active.then(|| status_dot(LIVE).help("Authenticated SSH session")),
+                        )
+                        .children(
+                            (!active && connecting)
+                                .then(|| status_dot(CAUTION).help("Authenticating")),
+                        ),
                 )
-                .child(meta(&detail).min_w(0.).shrink()),
-        )
-        .child(
-            button("Edit host", &EDIT)
-                .group_opacity(0., 1.)
-                .on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
-        )
-        .on_press(move |s: &mut State| s.open_host(i, crate::ssh::Service::Ssh))
+                .child(meta(&detail).min_w(0.)),
+        );
+    if s.list && width > 560. {
+        item = item
+            .child(
+                meta(&endpoint)
+                    .font(TextStyle::new(12., 400.).mono())
+                    .w(184.)
+                    .shrink(),
+            )
+            .child(
+                button("Open SFTP", &FOLDER)
+                    .key("host-sftp")
+                    .on_press(move |s: &mut State| {
+                        s.sftp_connect_host(i);
+                        s.new_tab = false;
+                        s.switch(crate::app::Tab::Sftp);
+                    }),
+            );
+    }
+    item.child(
+        button("Edit host", &EDIT)
+            .key("host-edit")
+            .on_press(move |s: &mut State| s.edit(Editor::Host(Some(i)))),
+    )
+    .on_press(move |s: &mut State| s.open_host(i, crate::ssh::Service::Ssh))
 }
 
 fn results(s: &State, width: f32) -> El {
@@ -239,7 +336,7 @@ fn results(s: &State, width: f32) -> El {
                             .min_w(0.)
                             .grow(1.)
                             .gap(3.)
-                            .child(label(name))
+                            .child(label(name).font(TextStyle::new(14., 500.)))
                             .child(meta(&format!(
                                 "{count} {}",
                                 if count == 1 { "Host" } else { "Hosts" }
@@ -253,16 +350,34 @@ fn results(s: &State, width: f32) -> El {
             .collect();
         if !groups.is_empty() {
             body = body
-                .child(title("Groups").key("groups-heading"))
-                .child(grid(groups, columns, width).key("group-grid"))
-                .child(el().key("group-space").h(10.));
+                .child(
+                    row()
+                        .key("groups-heading")
+                        .items_center()
+                        .gap(8.)
+                        .child(label("Groups").font(TextStyle::new(15., 600.)))
+                        .child(meta(&format!("{}", groups.len()))),
+                )
+                .child(
+                    grid(
+                        groups,
+                        if !s.list && columns == 1 && width >= 440. {
+                            2
+                        } else {
+                            columns
+                        },
+                        width,
+                    )
+                    .key("group-grid"),
+                )
+                .child(el().key("group-space").h(6.));
         }
     }
     let cards: Vec<_> = s
         .index
         .find(&s.query.text, s.group)
         .into_iter()
-        .map(|i| host_card(s, i))
+        .map(|i| host_card(s, i, width))
         .collect();
     let heading = s.group.map_or("Hosts", |i| s.groups[i].as_str());
     body = body.child(
@@ -270,13 +385,59 @@ fn results(s: &State, width: f32) -> El {
             .key("hosts-heading")
             .items_center()
             .gap(8.)
-            .child(title(heading))
             .children(s.group.map(|_| {
-                button("Show all hosts", &CLOSE).on_press(|s: &mut State| s.group = None)
-            })),
+                button("Show all hosts", &CHEVRON_LEFT).on_press(|s: &mut State| s.group = None)
+            }))
+            .child(label(heading).font(TextStyle::new(15., 600.)))
+            .child(meta(&format!("{}", cards.len()))),
     );
     if cards.is_empty() {
-        body.child(meta("No matching hosts"))
+        let initial = s.hosts.is_empty() && s.query.text.trim().is_empty();
+        let empty = col()
+            .key("host-empty")
+            .grow(1.)
+            .min_h(120.)
+            .center()
+            .gap(10.)
+            .child(
+                el().size(48., 48.)
+                    .radius(12.)
+                    .fill(color(WELL))
+                    .center()
+                    .child(icon(&HOST, 24.).color(color(SILVER))),
+            )
+            .child(title(if initial {
+                "Add your first host"
+            } else {
+                "No matching hosts"
+            }))
+            .child(meta(if initial {
+                "Connect to a server or import your OpenSSH aliases."
+            } else {
+                "Try another name, address or tag."
+            }));
+        body.child(if initial {
+            empty.child(
+                row()
+                    .gap(8.)
+                    .items_center()
+                    .child(
+                        action("New Host", &PLUS, false, true)
+                            .on_press(|s: &mut State| s.edit(Editor::Host(None))),
+                    )
+                    .child(
+                        action("Import SSH config", &DOWNLOAD, false, false)
+                            .on_press(State::import_ssh_aliases),
+                    ),
+            )
+        } else {
+            empty.child(
+                action("Clear search", &CLOSE, false, false).on_press(|s: &mut State| {
+                    s.query = TextEdit::new("");
+                    s.group = None;
+                }),
+            )
+        })
     } else {
         body.child(grid(cards, columns, width).key("host-grid"))
     }
@@ -293,7 +454,7 @@ fn field(name: &'static str, get: fn(&mut Draft) -> &mut TextEdit, value: &TextE
             .px(12.)
             .radius(8.)
             .border(1., color(BORDER))
-            .fill(color(WELL))
+            .fill(color(BG))
             .color(color(WHITE))
             .on_edit(move |s: &mut State| get(s.draft.as_mut().unwrap())),
     )
@@ -539,7 +700,7 @@ fn drawer(s: &State, d: &Draft) -> El {
         .child(
             row()
                 .items_center()
-                .child(title(heading))
+                .child(label(heading).font(TextStyle::new(16., 600.)))
                 .child(space())
                 .child(button("Close details", &CLOSE).on_press(|s: &mut State| s.draft = None)),
         );
@@ -558,21 +719,59 @@ fn drawer(s: &State, d: &Draft) -> El {
         let os = os_label(&d.os);
         fields = fields
             .child(
-                section().child(
-                    row()
-                        .gap(10.)
-                        .items_center()
-                        .child(icon(&VAULT, 16.).color(color(MIST)))
-                        .child(label("Local Vault"))
-                        .child(space())
-                        .child(badge(if s.db.is_some() { "SQLite" } else { "Preview" })),
-                ),
+                row()
+                    .items_center()
+                    .gap(8.)
+                    .child(icon(&VAULT, 14.).color(color(SILVER)))
+                    .child(meta("Local Vault"))
+                    .child(space())
+                    .child(badge(if s.demo { "Preview" } else { "On this Mac" })),
             )
-            .child(section().child(field("Address", |d| &mut d.address, &d.address)))
             .child(
                 section()
-                    .child(title("General"))
+                    .child(title("Connection"))
+                    .child(field("Address", |d| &mut d.address, &d.address))
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(10.)
+                            .child(col().grow(1.).min_w(0.).child(field(
+                                "Username",
+                                |d| &mut d.user,
+                                &d.user,
+                            )))
+                            .child(
+                                col().w(84.).gap(8.).child(meta("SSH port")).child(
+                                    text_input(&d.port, TextStyle::new(13., 400.))
+                                        .key("Port")
+                                        .label("SSH port")
+                                        .single_line()
+                                        .align_y(Align::Center)
+                                        .h(36.)
+                                        .px(10.)
+                                        .radius(8.)
+                                        .border(1., color(BORDER))
+                                        .fill(color(BG))
+                                        .color(color(WHITE))
+                                        .placeholder("22", color(SILVER))
+                                        .on_edit(|s: &mut State| {
+                                            &mut s.draft.as_mut().unwrap().port
+                                        }),
+                                ),
+                            ),
+                    )
+                    .child(meta("Blank username or port inherits your SSH config."))
+                    .children(
+                        (!d.port.text.is_empty() && !matches!(d.port.text.parse::<u16>(), Ok(1..)))
+                            .then(|| meta("Enter a port from 1 to 65535.").color(color(ERROR))),
+                    )
+                    .child(crate::credentials::picker(s, d)),
+            )
+            .child(
+                section()
+                    .child(title("Organization"))
                     .child(name)
+                    .child(meta("Optional name · defaults to the address."))
                     .child(
                         col()
                             .gap(6.)
@@ -591,66 +790,54 @@ fn drawer(s: &State, d: &Draft) -> El {
                             .child(meta("Operating system"))
                             .child(dropdown_trigger(d, "os", os.into(), d.os_open))
                             .children(d.os_open.then(|| os_menu(s, d)))
-                            .children(
-                                (!d.os_touched && d.detected)
-                                    .then(|| meta("Auto-detected · choose to override.")),
-                            )
-                            .children(
-                                (!d.os_touched && !d.detected)
-                                    .then(|| meta("Detected after first connection.")),
-                            )
-                            .children(
-                                d.os_touched
-                                    .then(|| meta("Manual selection · auto-detect off.")),
-                            ),
+                            .child(meta(if d.os_touched {
+                                "Manual selection"
+                            } else if d.detected {
+                                "Auto-detected"
+                            } else {
+                                "Detected after first connection"
+                            })),
                     )
                     .child(tags_editor(d)),
-            )
-            .child(
-                section()
-                    .child(title("SSH port"))
-                    .child(
-                        row()
-                            .items_center()
-                            .gap(8.)
-                            .child(meta("SSH on"))
-                            .child(
-                                text_input(&d.port, TextStyle::new(13., 400.))
-                                    .key("Port")
-                                    .label("SSH port")
-                                    .single_line()
-                                    .align_y(Align::Center)
-                                    .h(34.)
-                                    .w(92.)
-                                    .px(10.)
-                                    .radius(8.)
-                                    .border(1., color(BORDER))
-                                    .fill(color(PANEL))
-                                    .color(color(WHITE))
-                                    .placeholder("22", color(SILVER))
-                                    .on_edit(|s: &mut State| &mut s.draft.as_mut().unwrap().port),
-                            )
-                            .child(meta("port")),
-                    )
-                    .child(meta("Blank inherits your OpenSSH config."))
-                    .children(
-                        (!d.port.text.is_empty() && !matches!(d.port.text.parse::<u16>(), Ok(1..)))
-                            .then(|| meta("Enter a port from 1 to 65535.")),
-                    ),
-            )
-            .child(
-                section()
-                    .child(title("Credentials"))
-                    .child(field("Username", |d| &mut d.user, &d.user))
-                    .child(crate::credentials::picker(s, d)),
             );
     } else {
         fields = fields.child(name)
     }
     panel = panel.child(fields);
+    if d.deleting {
+        return panel.child(
+            col()
+                .key("confirm-remove-host")
+                .gap(8.)
+                .px(10.)
+                .py(10.)
+                .radius(8.)
+                .fill(color(WELL))
+                .child(label("Remove this saved host?").color(color(ERROR)))
+                .child(meta("Your reusable credentials will be kept."))
+                .child(
+                    row()
+                        .gap(8.)
+                        .child(
+                            action("Cancel", &CLOSE, false, false).on_press(|s: &mut State| {
+                                s.draft.as_mut().unwrap().deleting = false
+                            }),
+                        )
+                        .child(
+                            action("Remove", &TRASH, false, false)
+                                .on_press(State::remove_saved_host),
+                        ),
+                ),
+        );
+    }
     panel.child(
         row()
             .gap(8.)
+            .children(matches!(d.editor, Editor::Host(Some(_))).then(|| {
+                button("Remove saved host", &TRASH)
+                    .key("remove-host")
+                    .on_press(State::remove_saved_host)
+            }))
             .child(
                 primary()
                     .grow(1.)
@@ -673,56 +860,31 @@ fn drawer(s: &State, d: &Draft) -> El {
     )
 }
 
+const DRAWER_WIDTH: f32 = 348.;
+const DASHBOARD_MARGIN: f32 = 20.;
+fn drawer_only(available: f32, editing: bool) -> bool {
+    editing && available < 710.
+}
 pub fn dashboard(s: &State, available: f32) -> El {
-    let width = available
-        - 48.
-        - if s.draft.is_some() || s.secret_editor.is_some() {
-            348.
+    let editing = s.draft.is_some() || s.secret_editor.is_some();
+    // With a narrow window, use the full content area for the editor rather
+    // than squeezing the host grid and credential controls into unusable widths.
+    if drawer_only(available, editing) {
+        let editor = if let Some(d) = &s.secret_editor {
+            crate::credentials::editor(d).key("credential-editor-drawer")
+        } else if let Some(d) = &s.draft {
+            drawer(s, d).key("host-editor-drawer")
         } else {
-            0.
+            unreachable!()
         };
-    let search = row()
-        .h(40.)
-        .px(12.)
-        .items_center()
-        .gap(8.)
-        .fill(color(WELL))
-        .radius(8.)
-        .border(1., color(BORDER))
-        .child(icon(&SEARCH, 17.).color(color(SILVER)))
-        .child(
-            text_input(&s.query, TextStyle::new(13., 400.))
-                .key("search")
-                .label("Search hosts")
-                .single_line()
-                .align_y(Align::Center)
-                .h(36.)
-                .min_w(0.)
-                .grow(1.)
-                .color(color(WHITE))
-                .placeholder("Find a host or ssh user@hostname…", color(SILVER))
-                .on_edit(|s: &mut State| &mut s.query),
-        )
-        .child(
-            row()
-                .h(26.)
-                .px(10.)
-                .center()
-                .role("button")
-                .label("Connect")
-                .focusable(true)
-                .radius(7.)
-                .fill(color(GRAPHITE))
-                .hover_fill(color(SLATE))
-                .child(
-                    label("Connect").color(color(if s.query.text.trim().is_empty() {
-                        SMOKE
-                    } else {
-                        WHITE
-                    })),
-                )
-                .on_press(State::quick),
-        );
+        return row()
+            .grow(1.)
+            .min_w(0.)
+            .fill(color(PANEL))
+            .child(editor.w(available).grow(1.));
+    }
+    let content = (available - if editing { DRAWER_WIDTH } else { 0. }).max(0.);
+    let width = (content - DASHBOARD_MARGIN * 2.).max(1.);
     row()
         .grow(1.)
         .min_w(0.)
@@ -732,20 +894,17 @@ pub fn dashboard(s: &State, available: f32) -> El {
                 .min_w(0.)
                 .child(
                     col()
-                        .px(10.)
-                        .py(8.)
-                        .gap(12.)
-                        .fill(color(PANEL))
-                        .border_sides([0., 0., 1., 0.], color(SLATE))
-                        .child(search)
-                        .child(toolbar(s, width)),
+                        .px(DASHBOARD_MARGIN)
+                        .py(12.)
+                        .fill(color(BG))
+                        .child(toolbar(s, width, width >= 760.)),
                 )
                 .child(
                     col()
                         .grow(1.)
                         .min_h(0.)
-                        .px(24.)
-                        .py(20.)
+                        .px(DASHBOARD_MARGIN)
+                        .py(10.)
                         .child(results(s, width)),
                 ),
         )
@@ -762,4 +921,15 @@ pub fn dashboard(s: &State, available: f32) -> El {
                     })
                 }),
         )
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn narrow_editors_get_the_entire_content_area() {
+        assert!(drawer_only(592., true));
+        assert!(!drawer_only(592., false));
+        assert!(!drawer_only(972., true));
+    }
 }
