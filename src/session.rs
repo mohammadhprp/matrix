@@ -38,11 +38,22 @@ pub struct Session {
     vertical: bool,
     pending: Option<String>,
     os_probe_started: bool,
+    attempt: u64,
+    opening: bool,
+    cancelled: Arc<AtomicBool>,
 }
 
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
 impl Session {
     pub fn review(&mut self, text: String) {
         self.pending = Some(text)
+    }
+    pub fn connected(&self) -> bool {
+        self.panes.iter().any(Terminal::authenticated)
     }
     pub fn endpoint(&self) -> String {
         self.target
@@ -56,13 +67,13 @@ impl Session {
             }
             return !event.mods.cmd;
         }
-        if self.phase != Phase::Open {
+        if self.phase == Phase::Failed {
             return false;
         }
         self.panes.get(self.focused).is_some_and(|p| p.key(event))
     }
     fn paste(&mut self, value: &str) {
-        if self.phase != Phase::Open || self.panes.is_empty() {
+        if self.phase == Phase::Failed || self.panes.is_empty() {
             return;
         }
         if value.chars().any(|c| c.is_control()) || value.len() > 200 {
@@ -86,7 +97,10 @@ impl State {
         let id = host.id;
         let credential = host.credential;
         if let Some(idx) = self.sessions.iter().position(|v| {
-            v.host == Some(id) && v.service == service && v.target.as_ref() == Some(&target)
+            v.host == Some(id)
+                && v.credential == credential
+                && v.service == service
+                && v.target.as_ref() == Some(&target)
         }) {
             self.new_tab = false;
             self.switch(Tab::Terminal(idx));
@@ -154,6 +168,9 @@ impl State {
             vertical: false,
             pending: None,
             os_probe_started: false,
+            attempt: 0,
+            opening: false,
+            cancelled: Arc::new(AtomicBool::new(false)),
             phase: Phase::Connecting,
             progress: 0.,
             logs: vec![],
@@ -167,246 +184,233 @@ impl State {
             return;
         }
         let session = &mut self.sessions[i];
-        let splitting =
-            split.is_some() && !session.panes.is_empty() && session.phase == Phase::Open;
-        if self.demo {
-            if splitting {
-                self.notice = "Split panes open in a live session".into();
-                return;
-            }
-            let id = session.id;
-            session.phase = Phase::Connecting;
-            session.progress = 0.;
-            session.logs = vec![
-                "Simulated preview · no network connection".into(),
-                "Resolving saved host…".into(),
-            ];
-            session.show_logs = false;
+        if session.opening {
+            return;
+        }
+        let splitting = split.is_some() && session.connected() && session.panes.len() == 1;
+        if split.is_some() && !splitting {
+            self.notice = "Connect first to open a split pane".into();
+            return;
+        }
+        session.cancelled.store(true, Ordering::Release);
+        session.cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = session.cancelled.clone();
+        session.attempt = session.attempt.wrapping_add(1);
+        let attempt = session.attempt;
+        let id = session.id;
+        if !splitting {
+            session.panes.clear();
+            session.focused = 0;
             session.pending = None;
             session.os_probe_started = false;
-            self.track_progress(id, true);
-            return;
+            session.phase = Phase::Connecting;
+            session.progress = 0.;
+            session.show_logs = false;
+            session.logs = vec![format!("Opening {} session…", session.service.title())];
         }
-        let credential = self.sessions[i].credential;
-        let sftp = self.sessions[i].service == Service::Sftp;
-        let Some(mut cmd) = self.sessions[i]
-            .service
-            .command(self.sessions[i].target.as_ref())
-        else {
-            self.sessions[i].phase = Phase::Failed;
-            self.sessions[i]
+        if self.demo {
+            session
                 .logs
-                .push("Check destination or forwarding rule".into());
-            self.notice = "Check destination or forwarding rule".into();
+                .push("Simulated preview · no network connection".into());
+            self.track_progress(id, attempt, true);
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            session.phase = Phase::Failed;
+            session.logs.push("Desktop session unavailable".into());
             return;
         };
-        let auth = match crate::agent::Auth::prepare(&mut cmd, credential) {
-            Ok(auth) => auth,
-            Err(e) => {
-                self.sessions[i].phase = Phase::Failed;
-                self.sessions[i].logs.push(e.into());
-                self.notice = e.into();
-                return;
-            }
-        };
-        let handle = self.handle.clone();
-        let id = self.sessions[i].id;
-        match Terminal::spawn(cmd, handle, auth, sftp) {
-            Ok(term) => {
-                let session = &mut self.sessions[i];
-                session.pending = None;
-                if splitting {
-                    if let Some(vertical) = split {
-                        session.vertical = vertical;
-                        session.focused = session.panes.len();
-                        session.panes.push(term);
-                    }
-                    self.notice.clear();
-                    self.events.push(format!(
-                        "{} · {} · Pane opened",
-                        session.service.title(),
-                        session.endpoint()
-                    ));
+        session.opening = true;
+        let credential = session.credential;
+        let service = session.service.clone();
+        let target = session.target.clone();
+        thread::spawn(move || {
+            let result = (|| {
+                let marker = if service == Service::Local {
+                    None
                 } else {
-                    session.panes.clear();
-                    session.panes.push(term);
-                    session.focused = 0;
-                    session.os_probe_started = false;
-                    session.phase = Phase::Connecting;
-                    session.progress = 0.;
-                    session.show_logs = false;
-                    session.logs = vec![
-                        format!("Opening {} session…", session.service.title()),
-                        format!("SSH {}", session.endpoint()),
-                    ];
-                    self.notice.clear();
-                    self.events.push(format!(
-                        "{} · {} · Process opened",
-                        session.service.title(),
-                        session.endpoint()
-                    ));
-                    self.track_progress(id, false);
+                    Some(
+                        tempfile::Builder::new()
+                            .prefix("matrix-auth-")
+                            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+                            .tempdir_in(crate::agent::short_temp_dir())
+                            .map_err(|_| "Cannot prepare authentication status")?,
+                    )
+                };
+                let path = marker.as_ref().map(|dir| dir.path().join("ready"));
+                let mut cmd = service
+                    .command(target.as_ref(), path.as_deref())
+                    .ok_or("Check destination or forwarding rule")?;
+                let auth = crate::agent::Auth::prepare(&mut cmd, credential)?;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err("Session cancelled");
                 }
-                if self.events.len() > 200 {
-                    self.events.remove(0);
+                Terminal::spawn(
+                    cmd,
+                    Some(handle.clone()),
+                    auth,
+                    service == Service::Sftp,
+                    marker,
+                )
+                .map_err(|_| "Unable to open pseudo-terminal")
+            })();
+            handle.update(move |s, _| {
+                let Some(session) = s
+                    .sessions
+                    .iter_mut()
+                    .find(|v| v.id == id && v.attempt == attempt)
+                else {
+                    return;
+                };
+                session.opening = false;
+                match result {
+                    Ok(term) => {
+                        if splitting {
+                            session.vertical = split.unwrap_or(false);
+                            session.focused = session.panes.len();
+                        }
+                        session.panes.push(term);
+                        session.logs.push("Session process started".into());
+                        s.events.push(format!(
+                            "{} · {} · Process opened",
+                            session.service.title(),
+                            session.endpoint()
+                        ));
+                        if s.events.len() > 200 {
+                            s.events.remove(0);
+                        }
+                        s.notice.clear();
+                        // Start a watcher for the actual process, including split-pane authentication.
+                        s.track_progress(id, attempt, false);
+                    }
+                    Err(e) => {
+                        if !splitting {
+                            session.phase = Phase::Failed;
+                        }
+                        session.logs.push(e.into());
+                        s.notice = e.into();
+                    }
                 }
-            }
-            Err(_) => {
-                self.sessions[i].phase = Phase::Failed;
-                self.sessions[i]
-                    .logs
-                    .push("Unable to open pseudo-terminal".into());
-                self.notice = "Unable to open pseudo-terminal".into();
-            }
-        }
+            });
+        });
     }
-    fn track_progress(&self, session_id: u64, simulated: bool) {
+    fn track_progress(&self, session_id: u64, attempt: u64, simulated: bool) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
         thread::spawn(move || {
             let started = Instant::now();
-            // Milliseconds since `started` when the pty first produced output, plus one so zero means unseen.
-            let output_at = Arc::new(std::sync::atomic::AtomicU64::new(0));
-            loop {
-                thread::sleep(Duration::from_millis(40));
-                let done = Arc::new(AtomicBool::new(false));
-                let flag = done.clone();
-                let output_at = output_at.clone();
-                let update_handle = handle.clone();
+            let done = Arc::new(AtomicBool::new(false));
+            let queued = Arc::new(AtomicBool::new(false));
+            while !done.load(Ordering::Acquire) && started.elapsed() < Duration::from_secs(95) {
+                thread::sleep(Duration::from_millis(100));
+                if queued.swap(true, Ordering::AcqRel) {
+                    continue;
+                }
+                let done = done.clone();
+                let queued = queued.clone();
                 let probe_handle = handle.clone();
-                update_handle.update(move |s, _| {
-                    let demo = s.demo;
-                    let Some(session) = s.sessions.iter_mut().find(|v| v.id == session_id) else {
-                        flag.store(true, Ordering::Release);
+                handle.update(move |s, _| {
+                    queued.store(false, Ordering::Release);
+                    let Some(session) = s
+                        .sessions
+                        .iter_mut()
+                        .find(|v| v.id == session_id && v.attempt == attempt)
+                    else {
+                        done.store(true, Ordering::Release);
                         return;
                     };
-                    if session.phase != Phase::Connecting {
-                        flag.store(true, Ordering::Release);
-                        return;
-                    }
                     let elapsed = started.elapsed().as_secs_f32();
                     if simulated {
                         session.progress = (elapsed / 1.2).clamp(0., 1.);
                         if elapsed >= 1.2 {
-                            session.progress = 1.;
                             session.phase = Phase::Open;
                             session.logs.push("Connected · Simulated preview".into());
-                            flag.store(true, Ordering::Release);
+                            done.store(true, Ordering::Release);
                         }
                         return;
                     }
-                    session.progress = (1.0 - (-elapsed / 2.4).exp()) * 0.92;
-                    if elapsed > 3.0
-                        && !session
-                            .logs
-                            .iter()
-                            .any(|line| line == "Waiting for OpenSSH…")
-                    {
-                        session.logs.push("Waiting for OpenSSH…".into());
-                    }
-                    if elapsed > 8.0
-                        && !session
-                            .logs
-                            .iter()
-                            .any(|line| line == "Still waiting for the server or authentication")
-                    {
-                        session
-                            .logs
-                            .push("Still waiting for the server or authentication".into());
-                    }
-                    if elapsed > 90. {
-                        session.phase = Phase::Failed;
+                    let connected = session.connected();
+                    let waiting = session
+                        .panes
+                        .iter()
+                        .any(|term| term.exit().is_none() && !term.authenticated());
+                    if connected && session.phase != Phase::Open {
+                        session.phase = Phase::Open;
                         session.progress = 1.;
-                        session.logs.push("Connection timed out".into());
-                        flag.store(true, Ordering::Release);
-                        return;
-                    }
-                    let Some(term) = session.panes.get(session.focused) else {
-                        session.phase = Phase::Failed;
-                        session.logs.push("No session process".into());
-                        flag.store(true, Ordering::Release);
-                        return;
-                    };
-                    if let Some(code) = term.exit() {
-                        session.phase = Phase::Failed;
-                        session.progress = 1.;
-                        session.logs.push(format!("OpenSSH exited · status {code}"));
-                        flag.store(true, Ordering::Release);
-                        return;
-                    }
-                    let mut probe = None;
-                    if term.output_seen() {
-                        let now = started.elapsed().as_millis() as u64;
-                        let seen = output_at.load(Ordering::Acquire);
-                        if seen == 0 {
-                            // Give OpenSSH a short grace period: failed authentication prints an error and exits.
-                            output_at.store(now + 1, Ordering::Release);
-                            session.logs.push("Receiving terminal output…".into());
-                        } else if now.saturating_sub(seen - 1) >= 180 {
-                            session.phase = Phase::Open;
-                            session.progress = 1.;
-                            session.logs.push("Connection established".into());
-                            if !demo
-                                && !session.os_probe_started
-                                && session.service == Service::Ssh
-                                && let Some(host_id) = session.host
-                                && let Some(target) = session.target.clone()
-                            {
-                                session.os_probe_started = true;
-                                probe = Some((host_id, session.credential, target));
-                            }
-                            flag.store(true, Ordering::Release);
+                        let event = if session.service == Service::Local {
+                            "Local shell started"
+                        } else {
+                            "SSH authenticated"
+                        };
+                        session.logs.push(event.into());
+                        s.events.push(format!(
+                            "{} · {} · {event}",
+                            session.service.title(),
+                            session.endpoint()
+                        ));
+                        if s.events.len() > 200 {
+                            s.events.remove(0);
                         }
                     }
-                    if let Some((host_id, credential, target)) = probe {
-                        let probe_handle = probe_handle.clone();
+                    if connected
+                        && !session.os_probe_started
+                        && session.service == Service::Ssh
+                        && let Some(host_id) = session.host
+                        && let Some(target) = session.target.clone()
+                        && s.hosts.iter().any(|h| {
+                            h.id == host_id
+                                && !h.os_detected
+                                && h.credential == session.credential
+                                && Destination::from_host(h) == target
+                        })
+                    {
+                        session.os_probe_started = true;
+                        let credential = session.credential;
                         thread::spawn(move || {
-                            for delay in [0u64, 4, 10, 20] {
-                                if delay > 0 {
-                                    thread::sleep(Duration::from_secs(delay));
-                                    if !detect_still_wanted(&probe_handle, session_id, host_id) {
-                                        break;
+                            if let crate::ssh::OsProbe::Detected(os) =
+                                crate::ssh::probe_os(&target, credential)
+                            {
+                                probe_handle.update(move |s, _| {
+                                    if s.sessions.iter().any(|v| {
+                                        v.id == session_id && v.attempt == attempt && v.connected()
+                                    }) && s.hosts.iter().any(|h| {
+                                        h.id == host_id
+                                            && h.credential == credential
+                                            && Destination::from_host(h) == target
+                                    }) {
+                                        s.apply_detected_os(host_id, os);
                                     }
-                                }
-                                match crate::ssh::probe_os(&target, credential) {
-                                    crate::ssh::OsProbe::Detected(os) => {
-                                        let app = probe_handle.clone();
-                                        app.update(move |s, _| s.apply_detected_os(host_id, os));
-                                        break;
-                                    }
-                                    // First contact may still be waiting for the user to accept
-                                    // OpenSSH's host key prompt in the main session; retry later.
-                                    crate::ssh::OsProbe::HostKeyUnknown => {}
-                                    crate::ssh::OsProbe::Failed => break,
-                                }
+                                });
                             }
                         });
                     }
+                    if !waiting {
+                        if !connected && session.phase == Phase::Connecting {
+                            session.phase = Phase::Failed;
+                            session
+                                .logs
+                                .push("SSH process exited before authentication".into());
+                        }
+                        done.store(true, Ordering::Release);
+                    } else if elapsed >= 90. {
+                        for term in &mut session.panes {
+                            if !term.authenticated() {
+                                term.cancel();
+                            }
+                        }
+                        if !connected {
+                            session.phase = Phase::Failed;
+                        }
+                        session.logs.push("Authentication timed out".into());
+                        done.store(true, Ordering::Release);
+                    } else if !connected {
+                        session.progress = (1.0 - (-elapsed / 2.4).exp()) * 0.92;
+                    }
                 });
-                if done.load(Ordering::Acquire) {
-                    break;
-                }
-                if started.elapsed() > Duration::from_secs(95) {
-                    break;
-                }
             }
         });
     }
-}
-
-fn detect_still_wanted(handle: &rune::AppHandle<State>, session_id: u64, host_id: u64) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let app = handle.clone();
-    app.update(move |s, _| {
-        let _ = tx.send(
-            s.sessions
-                .iter()
-                .any(|v| v.id == session_id && v.phase == Phase::Open)
-                && s.hosts.iter().any(|h| h.id == host_id && !h.os_detected),
-        );
-    });
-    rx.recv_timeout(Duration::from_millis(500)).unwrap_or(false)
 }
 
 impl State {
@@ -621,10 +625,6 @@ fn failed(s: &State, i: usize) -> El {
                         .child(label("Reconnect").color(color(IRON)))
                         .on_press(move |s: &mut State| s.start(i, None)),
                 )
-                .children((!session.panes.is_empty()).then(|| {
-                    action("View terminal")
-                        .on_press(move |s: &mut State| s.sessions[i].phase = Phase::Open)
-                }))
                 .child(action("Cancel").on_press(move |s: &mut State| s.close(i))),
         )
 }
@@ -632,9 +632,9 @@ fn failed(s: &State, i: usize) -> El {
 pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
     let session = &s.sessions[i];
     match session.phase {
-        Phase::Connecting => return connecting(s, i),
-        Phase::Failed => return failed(s, i),
-        Phase::Open => {}
+        Phase::Connecting if session.panes.is_empty() => return connecting(s, i),
+        Phase::Failed if session.panes.is_empty() => return failed(s, i),
+        _ => {}
     }
     let Some(active) = session.panes.get(session.focused) else {
         return col()
@@ -680,9 +680,19 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
                     ),
             );
     };
-    let status = active
-        .exit()
-        .map_or_else(|| "Session open".to_string(), |n| format!("Exited · {n}"));
+    let status = if let Some(n) = active.exit() {
+        format!("Exited · {n}")
+    } else if session.phase == Phase::Failed {
+        "Authentication failed".into()
+    } else if active.authenticated() {
+        if session.service == Service::Local {
+            "Local shell".into()
+        } else {
+            "SSH authenticated".into()
+        }
+    } else {
+        "Authenticating · Respond in terminal".into()
+    };
     let mut toolbar = row()
         .h(42.)
         .items_center()
@@ -693,14 +703,21 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
         .child(label(&session.endpoint()).min_w(0.).shrink())
         .child(meta(&status))
         .child(space());
-    if active.exit().is_some() {
+    if !active.authenticated() && active.exit().is_none() {
+        toolbar = toolbar.child(
+            action("Cancel")
+                .key("cancel-auth")
+                .on_press(move |s: &mut State| s.close(i)),
+        );
+    }
+    if active.exit().is_some() || session.phase == Phase::Failed {
         toolbar = toolbar.child(
             action("Reconnect")
                 .key("retry")
                 .on_press(move |s: &mut State| s.start(i, None)),
         );
     }
-    if session.service == Service::Ssh {
+    if session.service == Service::Ssh && active.authenticated() {
         toolbar = toolbar.child(action("SFTP").key("files").on_press(move |s: &mut State| {
             let name = s.sessions[i].name.clone();
             let host_id = s.sessions[i].host;
@@ -722,7 +739,11 @@ pub fn view(s: &State, i: usize, (w, h): (f32, f32)) -> El {
             let v = &s.sessions[i];
             v.panes[v.focused].scroll(-15)
         }));
-    if session.panes.len() == 1 && !matches!(session.service, Service::Forward(_)) {
+    if active.authenticated()
+        && !session.opening
+        && session.panes.len() == 1
+        && !matches!(session.service, Service::Forward(_))
+    {
         for (vertical, name, glyph) in [
             (false, "Split vertically", &SPLIT),
             (true, "Split horizontally", &STACK),

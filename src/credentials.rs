@@ -8,11 +8,13 @@ use crate::{
 use rune::{
     Align, El, SecretInput, TextEdit, TextStyle, Tx, col, el, row, secret_input, text_input,
 };
+#[cfg(target_os = "macos")]
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
 use zeroize::{Zeroize, Zeroizing};
 
+#[cfg(target_os = "macos")]
 const SERVICE: &str = "com.github.mohammadhprp.matrix.credential";
 pub type Result<T> = std::result::Result<T, &'static str>;
 
@@ -84,23 +86,28 @@ pub fn private_key_type(private_key: &str) -> &'static str {
         "RSA"
     } else if private_key.contains("EC PRIVATE KEY") {
         "ECDSA"
-    } else if private_key.contains("OPENSSH PRIVATE KEY") {
-        "ED25519"
     } else {
         "SSH"
     }
 }
+fn valid_public_key(value: &str) -> bool {
+    value.len() <= 16384
+        && !value.contains(['\0', '\r', '\n'])
+        && ["ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-"]
+            .iter()
+            .any(|prefix| value.starts_with(prefix))
+        && value.split_whitespace().count() >= 2
+}
+fn public_keys_match(a: &str, b: &str) -> bool {
+    valid_public_key(a)
+        && valid_public_key(b)
+        && a.split_whitespace()
+            .take(2)
+            .eq(b.split_whitespace().take(2))
+}
 impl Secret {
     pub fn valid(&self, key: bool) -> bool {
-        let public_ok = self.public_key.is_empty() || {
-            let value = self.public_key.as_str();
-            value.len() <= 16384
-                && !value.contains(['\0', '\r', '\n'])
-                && ["ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-"]
-                    .iter()
-                    .any(|prefix| value.starts_with(prefix))
-                && value.split_whitespace().count() >= 2
-        };
+        let public_ok = self.public_key.is_empty() || valid_public_key(&self.public_key);
         !self.password.contains(['\0', '\r', '\n'])
             && self.password.len() <= 4096
             && public_ok
@@ -115,6 +122,7 @@ impl Secret {
             }
     }
 }
+#[cfg(target_os = "macos")]
 pub fn read(id: u64) -> Result<Secret> {
     let data = Zeroizing::new(
         get_generic_password(SERVICE, &id.to_string())
@@ -122,13 +130,27 @@ pub fn read(id: u64) -> Result<Secret> {
     );
     serde_json::from_slice(&data).map_err(|_| "Invalid Keychain item")
 }
+#[cfg(target_os = "macos")]
 pub fn write(id: u64, secret: &Secret) -> Result<()> {
     let payload = Zeroizing::new(serde_json::to_vec(secret).map_err(|_| "Invalid credential")?);
     set_generic_password(SERVICE, &id.to_string(), &payload)
         .map_err(|_| "Could not save to macOS Keychain")
 }
+#[cfg(target_os = "macos")]
 pub fn remove(id: u64) -> Result<()> {
     delete_generic_password(SERVICE, &id.to_string()).map_err(|_| "Could not remove Keychain item")
+}
+#[cfg(not(target_os = "macos"))]
+pub fn read(_: u64) -> Result<Secret> {
+    Err("Credentials require macOS Keychain")
+}
+#[cfg(not(target_os = "macos"))]
+pub fn write(_: u64, _: &Secret) -> Result<()> {
+    Err("Credentials require macOS Keychain")
+}
+#[cfg(not(target_os = "macos"))]
+pub fn remove(_: u64) -> Result<()> {
+    Err("Credentials require macOS Keychain")
 }
 pub struct Editor {
     name: TextEdit,
@@ -259,14 +281,7 @@ fn import_public(s: &mut State, tx: &mut Tx) {
                 return;
             };
             let line = contents.trim().to_string();
-            if !(Secret {
-                password: String::new(),
-                private_key: String::new(),
-                public_key: line.clone(),
-            })
-            .valid(true)
-                || line.contains("PRIVATE KEY")
-            {
+            if !valid_public_key(&line) || line.contains("PRIVATE KEY") {
                 s.notice = "Choose an OpenSSH public key line".into();
                 return;
             }
@@ -340,10 +355,17 @@ pub fn save(s: &mut State) {
     if change && d.key && !s.demo {
         match crate::agent::Agent::load(&secret) {
             Ok(agent) => {
-                if secret.public_key.is_empty()
-                    && let Some(public) = agent.public_key()
+                let Some(public) = agent.public_key() else {
+                    s.notice = "Cannot derive the SSH public key".into();
+                    return;
+                };
+                if !secret.public_key.is_empty() && !public_keys_match(&secret.public_key, &public)
                 {
-                    secret.public_key = public
+                    s.notice = "Public key does not match the private key".into();
+                    return;
+                }
+                if secret.public_key.is_empty() {
+                    secret.public_key = public;
                 }
             }
             Err(_) => {
@@ -1438,7 +1460,19 @@ fn core_columns(width: f32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::Secret;
+    use super::*;
+    #[test]
+    fn public_import_is_independent_of_private_key_and_matches_payload() {
+        let public = "ssh-ed25519 AAAAFixture old";
+        assert!(valid_public_key(public));
+        assert!(public_keys_match(public, "ssh-ed25519 AAAAFixture new"));
+        assert!(!public_keys_match(public, "ssh-ed25519 BBBBFixture old"));
+        assert!(!valid_public_key("ssh-ed25519"));
+        assert_eq!(
+            private_key_type("-----BEGIN OPENSSH PRIVATE KEY-----"),
+            "SSH"
+        );
+    }
     #[test]
     fn secret_validation_checks_kind_and_length() {
         let password = Secret {

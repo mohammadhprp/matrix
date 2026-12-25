@@ -274,6 +274,7 @@ impl State {
         } else if self.db.as_ref().is_some_and(Database::protected) {
             self.db.as_mut().unwrap().lock();
             self.sessions.clear();
+            self.sftp_disconnect();
             self.events.clear();
             self.switch(crate::app::Tab::Vaults);
             self.query = rune::TextEdit::new("");
@@ -305,7 +306,7 @@ impl State {
     }
     pub fn launch() -> Self {
         let mut s = Self::new();
-        if std::env::args().any(|a| a == "--demo") {
+        if !cfg!(target_os = "macos") || std::env::args().any(|a| a == "--demo") {
             return s;
         }
         s.demo = false;

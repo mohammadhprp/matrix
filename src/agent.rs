@@ -3,10 +3,7 @@ use crate::credentials::{self, Secret};
 use portable_pty::CommandBuilder;
 use std::{
     io::{self, Read, Write},
-    os::{
-        fd::AsRawFd,
-        unix::net::{UnixListener, UnixStream},
-    },
+    os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
@@ -43,6 +40,7 @@ pub fn askpass() -> i32 {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn parent(pid: i32) -> Option<u32> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = std::mem::size_of_val(&info) as i32;
@@ -61,7 +59,9 @@ fn parent(pid: i32) -> Option<u32> {
         Some(info.assume_init().pbi_ppid)
     }
 }
+#[cfg(target_os = "macos")]
 fn authorized(stream: &UnixStream, child: u32, sftp: bool) -> bool {
+    use std::os::fd::AsRawFd;
     let mut pid = 0i32;
     let mut size = std::mem::size_of_val(&pid) as libc::socklen_t;
     // SAFETY: the OS writes a pid_t into a pid_t-sized buffer.
@@ -87,6 +87,20 @@ fn authorized(stream: &UnixStream, child: u32, sftp: bool) -> bool {
     }
 }
 
+// Production credential access is intentionally macOS-only.
+#[cfg(not(target_os = "macos"))]
+fn authorized(_: &UnixStream, _: u32, _: bool) -> bool {
+    false
+}
+
+pub fn short_temp_dir() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "/private/tmp"
+    } else {
+        "/tmp"
+    }
+}
+
 struct Reply {
     dir: TempDir,
     listener: UnixListener,
@@ -96,7 +110,7 @@ impl Reply {
     fn new(password: &str) -> io::Result<Self> {
         let dir = tempfile::Builder::new()
             .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-            .tempdir_in("/private/tmp")?;
+            .tempdir_in(short_temp_dir())?;
         let listener = UnixListener::bind(dir.path().join("ask"))?;
         listener.set_nonblocking(true)?;
         Ok(Self {
@@ -144,7 +158,7 @@ impl Agent {
     pub fn load(secret: &Secret) -> io::Result<Self> {
         let dir = tempfile::Builder::new()
             .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-            .tempdir_in("/private/tmp")?;
+            .tempdir_in(short_temp_dir())?;
         let path = dir.path().join("agent");
         let child = Command::new("/usr/bin/ssh-agent")
             .args(["-D", "-a"])

@@ -4,6 +4,7 @@ mod core;
 mod credentials;
 mod hosts;
 mod icons;
+mod import;
 mod library;
 mod new_tab;
 mod search;

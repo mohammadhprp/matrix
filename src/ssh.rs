@@ -96,6 +96,7 @@ impl Destination {
             "ForwardAgent=no",
             "ForwardX11=no",
             "PermitLocalCommand=no",
+            "ForkAfterAuthentication=no",
             "ControlPath=none",
             "ServerAliveInterval=30",
             "ServerAliveCountMax=3",
@@ -133,6 +134,13 @@ impl Destination {
     }
     pub fn sftp_batch_args(&self) -> Option<Vec<String>> {
         let mut args = self.base_args()?;
+        args.extend(["-o".into(), "StrictHostKeyChecking=yes".into()]);
+        args.extend([
+            "-o".into(),
+            "BatchMode=no".into(),
+            "-o".into(),
+            "NumberOfPasswordPrompts=1".into(),
+        ]);
         args.extend(["-b".into(), "-".into(), "--".into()]);
         args.push(if self.address.contains(':') {
             format!("[{}]", self.address)
@@ -143,6 +151,7 @@ impl Destination {
     }
     fn probe_args(&self) -> Option<Vec<String>> {
         let mut args = self.base_args()?;
+        args.extend(["-o".into(), "StrictHostKeyChecking=yes".into()]);
         args.extend(["-T".into(), "-o".into(), "NumberOfPasswordPrompts=1".into()]);
         args.push("--".into());
         args.push(self.address.clone());
@@ -301,7 +310,13 @@ impl Service {
             Self::Forward(_) => "Tunnel",
         }
     }
-    pub fn command(&self, dest: Option<&Destination>) -> Option<CommandBuilder> {
+    /// An owner-only local marker is written by OpenSSH only after authentication.
+    /// No server output or user-provided shell command participates in this signal.
+    pub fn command(
+        &self,
+        dest: Option<&Destination>,
+        marker: Option<&std::path::Path>,
+    ) -> Option<CommandBuilder> {
         let mut cmd = match self {
             Self::Local => {
                 let mut cmd = CommandBuilder::new("/bin/zsh");
@@ -314,7 +329,27 @@ impl Service {
                 } else {
                     "/usr/bin/ssh"
                 });
-                cmd.args(dest?.args(self)?);
+                let mut args = dest?.args(self)?;
+                if let Some(marker) = marker {
+                    let path = marker.to_str()?;
+                    if !path.starts_with('/')
+                        || !path
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+                    {
+                        return None;
+                    }
+                    for arg in &mut args {
+                        if arg == "PermitLocalCommand=no" {
+                            *arg = "PermitLocalCommand=yes".into();
+                        }
+                    }
+                    args.splice(
+                        0..0,
+                        ["-o".into(), format!("LocalCommand=/usr/bin/touch {path}")],
+                    );
+                }
+                cmd.args(args);
                 cmd.env_remove("SSH_ASKPASS");
                 cmd.env("SSH_ASKPASS_REQUIRE", "never");
                 cmd
@@ -343,6 +378,34 @@ pub fn route(raw: &str) -> Option<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn authentication_marker_is_fixed_and_not_enabled_for_other_requests() {
+        let target = Destination::parse("test@192.0.2.10").unwrap();
+        let marker = std::path::Path::new("/tmp/matrix-auth-fixture/ready");
+        let cmd = Service::Ssh.command(Some(&target), Some(marker)).unwrap();
+        let args = cmd.get_argv();
+        assert!(
+            args.iter()
+                .any(|a| a == "LocalCommand=/usr/bin/touch /tmp/matrix-auth-fixture/ready")
+        );
+        assert!(args.iter().any(|a| a == "PermitLocalCommand=yes"));
+        assert!(!args.iter().any(|a| a == "PermitLocalCommand=no"));
+        assert!(
+            Service::Ssh
+                .command(
+                    Some(&target),
+                    Some(std::path::Path::new("/tmp/invalid;touch"))
+                )
+                .is_none()
+        );
+        for args in [
+            target.sftp_batch_args().unwrap(),
+            target.probe_args().unwrap(),
+        ] {
+            assert!(args.contains(&"PermitLocalCommand=no".into()));
+            assert!(args.contains(&"StrictHostKeyChecking=yes".into()));
+        }
+    }
     #[test]
     fn aliases_and_ports() {
         let alias = Destination::parse("sample").unwrap();

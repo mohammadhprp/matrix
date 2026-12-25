@@ -124,7 +124,10 @@ fn tab(s: &State, kind: Tab, name: &str, glyph: &'static Icon) -> El {
         if let Some(session) = s.sessions.get(i) {
             match session.phase {
                 crate::session::Phase::Connecting => (&LOADER, SILVER),
-                crate::session::Phase::Open => (&TERMINAL, 0x4ade80),
+                crate::session::Phase::Open if s.demo || session.connected() => {
+                    (&TERMINAL, 0x4ade80)
+                }
+                crate::session::Phase::Open => (&TERMINAL, SILVER),
                 crate::session::Phase::Failed => (&WARN, 0xf87171),
             }
         } else {

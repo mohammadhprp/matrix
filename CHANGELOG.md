@@ -4,6 +4,8 @@
 
 ### Added
 
+- Import literal aliases from the active local OpenSSH config without copying passwords, keys, or running config commands. Existing hosts are never overwritten.
+
 - Redesigned Hosts dashboard and Host Details drawer with colored OS icons, editable tags, group and OS dropdowns, `ssh, <user>, <tags>` card subtitles, and a Termius-style password/SSH-key picker with inline editors.
 - Keychain page for saved SSH keys and identities, including public-key import and derivation from private keys, identity labels, and reusable password identities.
 - Automatic OS detection over a fixed read-only OpenSSH probe after the first successful connection; manual OS choices are preserved.
@@ -34,6 +36,10 @@
 - Make demo mode the only place for simulated terminal previews; real sessions show process state rather than claiming a verified connection.
 
 ### Fixed
+
+- Keep interactive host verification and password prompts visible during connection; mark tabs authenticated only after OpenSSH emits a fixed local readiness signal. Prepare session credentials off the UI thread, cancel obsolete launches, and keep exited tabs neutral.
+- Public-key import checks the public key independently and rejects mismatched key pairs. Vault locking cancels remote file operations.
+- SFTP serializes operations, verifies known hosts, bounds process time/output, stages downloads without replacement, and publishes uploads with a no-clobber hard link. Unsupported names and transfer conflicts fail safely.
 
 - The digital rain fills the macOS Dock icon without an inset frame.
 - Host and password edits preserve drafts and roll back in-memory state when storage fails.

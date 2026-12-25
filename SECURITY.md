@@ -12,10 +12,10 @@ Use [private vulnerability reporting](https://github.com/mohammadhprp/matrix/sec
 
 ## Connections
 
-- Embedded sessions run the system `/usr/bin/ssh` or `/usr/bin/sftp` in a pseudo-terminal. matrix does not override OpenSSH host-key verification; your local OpenSSH configuration and known-hosts files apply.
+- Embedded sessions run the system `/usr/bin/ssh` or `/usr/bin/sftp` in a pseudo-terminal. interactive SSH uses your local host-key verification policy; noninteractive SFTP and OS probes require already trusted host keys. Embedded SSH enables only a fixed local readiness command in an owner-only temporary directory and never treats remote text as proof of authentication.
 - Destinations and forwarding operands are validated and passed as argument vectors, not free-form shell commands. Forwarding listeners bind to `127.0.0.1`; agent and X11 forwarding are disabled.
 - Terminal output is treated as untrusted: it cannot read the local clipboard or rewrite trusted tab labels. Multiline or control-character paste requires review.
-- The previous external Terminal handoff remains available as an explicit fallback.
+- The previous external Terminal handoff remains available as an explicit fallback. Alias import never executes configuration commands, copies secrets, or connects to a server.
 
 ## Release status
 

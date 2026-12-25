@@ -2,12 +2,17 @@ use crate::{app::State, hosts, icons::*, session, ssh::Destination, ui::*};
 use rune::{Align, El, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text_input};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     os::unix::fs::PermissionsExt,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug)]
@@ -87,9 +92,22 @@ pub struct Sftp {
     remote_history: Vec<String>,
     remote_history_pos: usize,
     generation: u64,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Sftp {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
 }
 
 impl Sftp {
+    fn new_request(&mut self) -> (u64, Arc<AtomicBool>) {
+        self.cancelled.store(true, Ordering::Release);
+        self.cancelled = Arc::new(AtomicBool::new(false));
+        self.generation = self.generation.wrapping_add(1);
+        (self.generation, self.cancelled.clone())
+    }
     pub fn demo_local() -> Self {
         let home = "/Users/demo".to_string();
         let mut local = Pane::new(home.clone());
@@ -118,6 +136,7 @@ impl Sftp {
             remote_history: vec![],
             remote_history_pos: 0,
             generation: 0,
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
     pub fn local_home() -> Self {
@@ -155,6 +174,7 @@ impl Sftp {
             remote_history: vec![],
             remote_history_pos: 0,
             generation: 0,
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
     fn update_local_history(&mut self, path: &str, push: bool) {
@@ -356,7 +376,9 @@ fn list_local(path: &str) -> Result<Pane, String> {
     }
     let read = fs::read_dir(dir).map_err(|_| "Cannot read this folder".to_string())?;
     for item in read.flatten() {
-        let name = item.file_name().to_string_lossy().to_string();
+        let Ok(name) = item.file_name().into_string() else {
+            continue;
+        };
         let entry_path = item.path();
         let file_type = item
             .file_type()
@@ -372,7 +394,10 @@ fn list_local(path: &str) -> Result<Pane, String> {
         let mode = format_mode(meta.permissions().mode(), is_dir, is_link);
         entries.push(FileEntry {
             name,
-            path: entry_path.to_string_lossy().to_string(),
+            path: match entry_path.to_str() {
+                Some(p) => p.into(),
+                None => continue,
+            },
             is_dir,
             is_link,
             parent: false,
@@ -408,7 +433,11 @@ fn sort_entries(entries: &mut [FileEntry]) {
 }
 
 fn quote(value: &str) -> Result<String, String> {
-    if value.is_empty() || value.contains(['\n', '\r', '\0']) {
+    if value.is_empty()
+        || value.len() > 4096
+        || value.chars().any(|c| c.is_control())
+        || value.contains(['*', '?', '[', ']'])
+    {
         return Err("Invalid path".into());
     }
     let mut out = String::with_capacity(value.len() + 2);
@@ -437,41 +466,111 @@ fn clean_error(text: &str) -> String {
     line.chars().take(180).collect()
 }
 
-fn run_sftp(dest: &Destination, credential: Option<u64>, commands: &str) -> Result<String, String> {
+const OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
+fn capture(mut input: impl Read + Send + 'static) -> thread::JoinHandle<Result<Vec<u8>, String>> {
+    thread::spawn(move || {
+        let mut bytes = vec![];
+        let mut overflow = false;
+        let mut buf = [0; 8192];
+        loop {
+            let count = input
+                .read(&mut buf)
+                .map_err(|_| "Cannot read SFTP output")?;
+            if count == 0 {
+                break;
+            }
+            if bytes.len() + count <= OUTPUT_LIMIT {
+                bytes.extend_from_slice(&buf[..count]);
+            } else {
+                overflow = true;
+            }
+        }
+        if overflow {
+            Err("SFTP output exceeded the limit".into())
+        } else {
+            Ok(bytes)
+        }
+    })
+}
+fn run_sftp(
+    dest: &Destination,
+    credential: Option<u64>,
+    commands: &str,
+    cancelled: &AtomicBool,
+) -> Result<String, String> {
     let args = dest.sftp_batch_args().ok_or("Check destination")?;
     let mut cmd = Command::new("/usr/bin/sftp");
     cmd.args(&args)
         .env_remove("SSH_ASKPASS")
         .env("SSH_ASKPASS_REQUIRE", "never")
+        .env("LC_ALL", "C")
+        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut auth =
-        crate::agent::Auth::prepare_std(&mut cmd, credential).map_err(|e| e.to_string())?;
-    let mut child = cmd
-        .spawn()
-        .map_err(|_| "Unable to start SFTP".to_string())?;
-    auth.start(child.id(), true);
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(commands.as_bytes())
-            .map_err(|_| "Unable to send SFTP command".to_string())?;
+    let mut auth = crate::agent::Auth::prepare_std(&mut cmd, credential).map_err(str::to_string)?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err("SFTP request cancelled".into());
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|_| "SFTP request failed".to_string())?;
+    let mut child = cmd.spawn().map_err(|_| "Unable to start SFTP")?;
+    auth.start(child.id(), true);
+    let stdout = capture(child.stdout.take().unwrap());
+    let stderr = capture(child.stderr.take().unwrap());
+    // Each batch contains a handful of bounded path operands.
+    let mut stdin = child.stdin.take().unwrap();
+    let commands = commands.as_bytes().to_vec();
+    let writer = thread::spawn(move || stdin.write_all(&commands));
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let status = loop {
+        if cancelled.load(Ordering::Acquire) || Instant::now() >= deadline {
+            // SAFETY: this PID is the process group created for this specific request.
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.wait();
+            return Err(if cancelled.load(Ordering::Acquire) {
+                "SFTP request cancelled"
+            } else {
+                "SFTP request timed out"
+            }
+            .into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("SFTP request failed".into());
+            }
+        }
+    };
     drop(auth);
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    if !output.status.success() {
-        let message = if stderr.trim().is_empty() {
-            clean_error(&stdout)
+    writer
+        .join()
+        .map_err(|_| "Cannot send SFTP commands")?
+        .map_err(|_| "Cannot send SFTP commands")?;
+    let stdout = stdout.join().map_err(|_| "Cannot read SFTP output")??;
+    let stderr = stderr.join().map_err(|_| "Cannot read SFTP output")??;
+    let stdout = String::from_utf8(stdout).map_err(|_| "SFTP returned non-UTF-8 file names")?;
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr);
+        return Err(clean_error(if stderr.trim().is_empty() {
+            &stdout
         } else {
-            clean_error(&stderr)
-        };
-        return Err(message);
+            &stderr
+        }));
     }
     Ok(stdout)
+}
+
+fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.starts_with(char::is_whitespace)
+        && !name.contains(['/', '\\', '*', '?', '[', ']'])
+        && !name.chars().any(char::is_control)
 }
 
 fn looks_like_ls_entry(line: &str) -> bool {
@@ -482,10 +581,16 @@ fn looks_like_ls_entry(line: &str) -> bool {
 }
 
 fn parse_ls_line(line: &str) -> Option<FileEntry> {
-    let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 9 {
-        return None;
+    // Keep the filename verbatim after the eight metadata columns.
+    let mut rest = line;
+    let mut parts = Vec::with_capacity(8);
+    for _ in 0..8 {
+        rest = rest.trim_start();
+        let sep = rest.find(char::is_whitespace)?;
+        parts.push(&rest[..sep]);
+        rest = &rest[sep..];
     }
+    let raw_name = rest.strip_prefix(' ')?;
     let mode = parts[0];
     if !looks_like_ls_entry(line) {
         return None;
@@ -494,19 +599,15 @@ fn parse_ls_line(line: &str) -> Option<FileEntry> {
     let is_dir = mode.starts_with('d');
     let size = parts[4].parse::<u64>().ok();
     let modified = format!("{} {} {}", parts[5], parts[6], parts[7]);
-    let raw_name = parts[8..].join(" ");
     let name = if is_link {
-        raw_name
-            .split(" -> ")
-            .next()
-            .unwrap_or(&raw_name)
-            .to_string()
+        raw_name.split(" -> ").next()?
     } else {
         raw_name
     };
-    if name == "." || name == ".." || name.is_empty() {
+    if !safe_name(name) {
         return None;
     }
+    let name = name.to_string();
     Some(FileEntry {
         name,
         path: String::new(),
@@ -531,12 +632,12 @@ fn parse_listing(out: &str, requested: Option<&str>) -> Result<(String, Vec<File
     let mut entries = vec![];
     let mut saw_listing = false;
     for raw in out.lines() {
-        let line = raw.trim_end_matches('\r').trim();
+        let line = raw.trim_end_matches('\r');
         if line.is_empty() || line.starts_with("sftp>") {
             continue;
         }
         if let Some(rest) = line.strip_prefix("Remote working directory:") {
-            cwd = rest.trim().to_string();
+            cwd = rest.strip_prefix(' ').unwrap_or(rest).to_string();
             continue;
         }
         if looks_like_ls_entry(line) {
@@ -548,8 +649,11 @@ fn parse_listing(out: &str, requested: Option<&str>) -> Result<(String, Vec<File
             entries.push(entry);
         }
     }
-    if cwd.is_empty() {
-        cwd = "/".into();
+    if !cwd.starts_with('/') || quote(&cwd).is_err() {
+        if !saw_listing {
+            return Err("No SFTP listing returned".into());
+        }
+        return Err("Invalid remote working directory".into());
     }
     if !saw_listing {
         return Err("No SFTP listing returned".into());
@@ -578,6 +682,7 @@ fn list_remote(
     dest: &Destination,
     credential: Option<u64>,
     path: Option<&str>,
+    cancelled: &AtomicBool,
 ) -> Result<(String, Vec<FileEntry>), String> {
     let mut script = String::new();
     if let Some(path) = path {
@@ -586,7 +691,7 @@ fn list_remote(
         script.push('\n');
     }
     script.push_str("pwd\nls -la\n");
-    let out = run_sftp(dest, credential, &script)?;
+    let out = run_sftp(dest, credential, &script, cancelled)?;
     parse_listing(&out, path)
 }
 
@@ -609,6 +714,13 @@ impl State {
         credential: Option<u64>,
         target: Destination,
     ) {
+        if self.locked() {
+            return;
+        }
+        if self.sftp.busy {
+            self.sftp.status = "Disconnect to cancel the current request first".into();
+            return;
+        }
         let demo = self.demo;
         self.sftp.host = host_id;
         self.sftp.host_name = name;
@@ -620,8 +732,7 @@ impl State {
         self.sftp.remote_filter = TextEdit::new("");
         self.sftp.status = "Connecting…".into();
         self.sftp.logs.clear();
-        self.sftp.generation = self.sftp.generation.wrapping_add(1);
-        let generation = self.sftp.generation;
+        let (generation, cancelled) = self.sftp.new_request();
         self.sftp.remote = Some(Pane::loading(String::new()));
         self.sftp.connecting = true;
         self.sftp.busy = true;
@@ -637,14 +748,14 @@ impl State {
         }
         let label = target.label();
         let Some(handle) = self.handle.clone() else {
-            match list_remote(&target, credential, None) {
+            match list_remote(&target, credential, None, &cancelled) {
                 Ok((path, entries)) => {
                     let mut pane = Pane::new(path.clone());
                     pane.entries = entries;
                     self.sftp.remote = Some(pane);
                     self.sftp.connecting = false;
                     self.sftp.busy = false;
-                    self.sftp.status = format!("Connected · {label}");
+                    self.sftp.status = format!("Remote folder loaded · {label}");
                     self.sftp.remote_history = vec![path];
                     self.sftp.remote_history_pos = 0;
                 }
@@ -660,7 +771,7 @@ impl State {
             return;
         };
         thread::spawn(move || {
-            let result = list_remote(&target, credential, None);
+            let result = list_remote(&target, credential, None, &cancelled);
             handle.update(move |s, _| {
                 if s.sftp.generation != generation {
                     return;
@@ -672,8 +783,8 @@ impl State {
                         let mut pane = Pane::new(path.clone());
                         pane.entries = entries;
                         s.sftp.remote = Some(pane);
-                        s.sftp.status = format!("Connected · {label}");
-                        s.sftp.logs.push(format!("Connected to {label}"));
+                        s.sftp.status = format!("Remote folder loaded · {label}");
+                        s.sftp.logs.push(format!("Listing verified · {label}"));
                         s.sftp.remote_history = vec![path];
                         s.sftp.remote_history_pos = 0;
                     }
@@ -690,7 +801,7 @@ impl State {
     }
 
     pub fn sftp_disconnect(&mut self) {
-        self.sftp.generation = self.sftp.generation.wrapping_add(1);
+        self.sftp.new_request();
         self.sftp.remote = None;
         self.sftp.host = None;
         self.sftp.host_name.clear();
@@ -707,6 +818,9 @@ impl State {
     }
 
     pub fn sftp_local_goto(&mut self, path: String, push_history: bool) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if self.sftp.demo {
             let mut pane = Pane::new(path.clone());
             pane.entries = demo_entries(&path, false);
@@ -739,6 +853,9 @@ impl State {
     }
 
     pub fn sftp_local_back(&mut self) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if self.sftp.local_history_pos > 0 {
             self.sftp.local_history_pos -= 1;
             let path = self.sftp.local_history[self.sftp.local_history_pos].clone();
@@ -747,6 +864,9 @@ impl State {
     }
 
     pub fn sftp_local_forward(&mut self) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if self.sftp.local_history_pos + 1 < self.sftp.local_history.len() {
             self.sftp.local_history_pos += 1;
             let path = self.sftp.local_history[self.sftp.local_history_pos].clone();
@@ -766,6 +886,9 @@ impl State {
     }
 
     pub fn sftp_remote_goto(&mut self, path: String, push_history: bool) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         let Some(target) = self.sftp.target.clone() else {
             return;
         };
@@ -780,16 +903,15 @@ impl State {
             self.sftp.update_remote_history(&path, push_history);
             return;
         }
-        self.sftp.generation = self.sftp.generation.wrapping_add(1);
-        let generation = self.sftp.generation;
+        let (generation, cancelled) = self.sftp.new_request();
         self.sftp.busy = true;
-        let connected = format!("Connected · {}", target.label());
+        let connected = format!("Remote folder loaded · {}", target.label());
         if let Some(pane) = &mut self.sftp.remote {
             pane.loading = true;
             pane.error.clear();
         }
         let Some(handle) = self.handle.clone() else {
-            match list_remote(&target, credential, Some(&path)) {
+            match list_remote(&target, credential, Some(&path), &cancelled) {
                 Ok((cwd, entries)) => {
                     let mut pane = Pane::new(cwd.clone());
                     pane.entries = entries;
@@ -811,7 +933,7 @@ impl State {
             return;
         };
         thread::spawn(move || {
-            let result = list_remote(&target, credential, Some(&path));
+            let result = list_remote(&target, credential, Some(&path), &cancelled);
             handle.update(move |s, _| {
                 if s.sftp.generation != generation {
                     return;
@@ -839,6 +961,9 @@ impl State {
     }
 
     pub fn sftp_remote_refresh(&mut self) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if let Some(pane) = &self.sftp.remote {
             let path = pane.path.clone();
             if !path.is_empty() {
@@ -866,6 +991,9 @@ impl State {
     }
 
     pub fn sftp_remote_back(&mut self) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if self.sftp.remote_history_pos > 0 {
             self.sftp.remote_history_pos -= 1;
             let path = self.sftp.remote_history[self.sftp.remote_history_pos].clone();
@@ -874,6 +1002,9 @@ impl State {
     }
 
     pub fn sftp_remote_forward(&mut self) {
+        if self.sftp.busy || self.locked() {
+            return;
+        }
         if self.sftp.remote_history_pos + 1 < self.sftp.remote_history.len() {
             self.sftp.remote_history_pos += 1;
             let path = self.sftp.remote_history[self.sftp.remote_history_pos].clone();
@@ -903,8 +1034,8 @@ impl State {
             self.sftp.status = "Connect to a host first".into();
             return;
         };
-        if self.sftp.connecting {
-            self.sftp.status = "Wait for the connection to finish".into();
+        if self.sftp.busy || self.locked() {
+            self.sftp.status = "Wait for the current request to finish".into();
             return;
         }
         if !remote.error.is_empty() {
@@ -918,8 +1049,13 @@ impl State {
         let Some(entry) = self.sftp.local.entries.get(index).cloned() else {
             return;
         };
-        if entry.parent || entry.is_dir {
-            self.sftp.status = "Select a local file to upload".into();
+        if entry.parent
+            || entry.is_dir
+            || entry.is_link
+            || !entry.mode.starts_with('-')
+            || !safe_name(&entry.name)
+        {
+            self.sftp.status = "Select a regular local file to upload".into();
             return;
         }
         let remote_dir = remote.path.clone();
@@ -938,7 +1074,7 @@ impl State {
         let local_path = entry.path.clone();
         let name = entry.name.clone();
         let remote_path = join_path(&remote_dir, &name);
-        let generation = self.sftp.generation;
+        let (generation, cancelled) = self.sftp.new_request();
         self.sftp.busy = true;
         self.sftp.status = format!("Uploading {name}…");
         let Some(handle) = self.handle.clone() else {
@@ -948,14 +1084,37 @@ impl State {
         };
         thread::spawn(move || {
             let result = (|| -> Result<(String, Vec<FileEntry>), String> {
-                let script = format!(
-                    "cd {}\nput {} {}\npwd\nls -la\n",
-                    quote(&remote_dir)?,
-                    quote(&local_path)?,
-                    quote(&remote_path)?
+                if !fs::symlink_metadata(&local_path).is_ok_and(|m| m.is_file()) {
+                    return Err("Local file is no longer a regular file".into());
+                }
+                let stage_dir = join_path(
+                    &remote_dir,
+                    &format!(".matrix-upload-{:016x}", crate::storage::id()),
                 );
-                let out = run_sftp(&target, credential, &script)?;
-                parse_listing(&out, Some(&remote_dir))
+                let staging = join_path(&stage_dir, "file");
+                let dir = quote(&stage_dir)?;
+                let stage = quote(&staging)?;
+                let source = quote(&local_path)?;
+                let destination = quote(&remote_path)?;
+                // Never fall back to a destructive rename/put if the server doesn't support hard links.
+                run_sftp(&target, credential, &format!("mkdir {dir}\n"), &cancelled)?;
+                let result = run_sftp(
+                    &target,
+                    credential,
+                    &format!("chmod 700 {dir}\nput {source} {stage}\nln {stage} {destination}\n"),
+                    &cancelled,
+                );
+                if !cancelled.load(Ordering::Acquire) {
+                    let _ = run_sftp(
+                        &target,
+                        credential,
+                        &format!("-rm {stage}\n-rmdir {dir}\n"),
+                        &cancelled,
+                    );
+                }
+                result?;
+                list_remote(&target, credential, Some(&remote_dir), &cancelled)
+                    .map_err(|e| format!("Upload completed · Refresh failed: {e}"))
             })();
             handle.update(move |s, _| {
                 if s.sftp.generation != generation {
@@ -984,8 +1143,8 @@ impl State {
             self.sftp.status = "Connect to a host first".into();
             return;
         };
-        if self.sftp.connecting {
-            self.sftp.status = "Wait for the connection to finish".into();
+        if self.sftp.busy || self.locked() {
+            self.sftp.status = "Wait for the current request to finish".into();
             return;
         }
         let Some(index) = remote.selected else {
@@ -995,13 +1154,18 @@ impl State {
         let Some(entry) = remote.entries.get(index).cloned() else {
             return;
         };
-        if entry.parent || entry.is_dir {
-            self.sftp.status = "Select a remote file to download".into();
+        if entry.parent
+            || entry.is_dir
+            || entry.is_link
+            || !entry.mode.starts_with('-')
+            || !safe_name(&entry.name)
+        {
+            self.sftp.status = "Select a regular remote file to download".into();
             return;
         }
         let local_dir = self.sftp.local.path.clone();
         let local_path = Path::new(&local_dir).join(&entry.name);
-        if !self.sftp.demo && local_path.exists() {
+        if !self.sftp.demo && fs::symlink_metadata(&local_path).is_ok() {
             self.sftp.status = "Local file already exists".into();
             return;
         }
@@ -1016,7 +1180,7 @@ impl State {
         let remote_path = entry.path.clone();
         let name = entry.name.clone();
         let local_path = local_path.to_string_lossy().to_string();
-        let generation = self.sftp.generation;
+        let (generation, cancelled) = self.sftp.new_request();
         self.sftp.busy = true;
         self.sftp.status = format!("Downloading {name}…");
         let Some(handle) = self.handle.clone() else {
@@ -1026,9 +1190,18 @@ impl State {
         };
         thread::spawn(move || {
             let result = (|| -> Result<Pane, String> {
-                let script = format!("get {} {}\n", quote(&remote_path)?, quote(&local_path)?);
-                run_sftp(&target, credential, &script)?;
+                let temp = tempfile::NamedTempFile::new_in(&local_dir)
+                    .map_err(|_| "Cannot create temporary download")?;
+                let stage = temp.path().to_str().ok_or("Invalid local folder")?;
+                let script = format!("get {} {}\n", quote(&remote_path)?, quote(stage)?);
+                run_sftp(&target, credential, &script, &cancelled)?;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err("SFTP request cancelled".into());
+                }
+                temp.persist_noclobber(&local_path)
+                    .map_err(|_| "Local file exists or cannot be saved")?;
                 list_local(&local_dir)
+                    .map_err(|e| format!("Download completed · Refresh failed: {e}"))
             })();
             handle.update(move |s, _| {
                 if s.sftp.generation != generation {
@@ -1715,6 +1888,94 @@ mod tests {
         let link = entries.iter().find(|e| e.name == "latest").unwrap();
         assert!(link.is_link);
         assert_eq!(link.path, "/home/demo/latest");
+    }
+
+    #[test]
+    fn reject_unsafe_names_and_preserve_exact_spaces() {
+        let entry = parse_ls_line("-rw-r--r-- 1 user staff 15 Dec 25 10:00 a  b.txt ").unwrap();
+        assert_eq!(entry.name, "a  b.txt ");
+        for name in [
+            "../secret",
+            "/etc/passwd",
+            " file",
+            "a*b",
+            "a?b",
+            "a[b]",
+            "a\\b",
+            "a\tb",
+        ] {
+            assert!(!safe_name(name), "{name:?}");
+        }
+        assert!(quote("/folder/*").is_err());
+    }
+
+    #[test]
+    fn disconnect_cancels_the_previous_request() {
+        let mut s = State::new();
+        let (generation, cancelled) = s.sftp.new_request();
+        assert!(!cancelled.load(Ordering::Acquire));
+        s.sftp_disconnect();
+        assert!(cancelled.load(Ordering::Acquire));
+        assert_ne!(generation, s.sftp.generation);
+    }
+
+    #[test]
+    fn staged_download_does_not_replace_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("existing");
+        fs::write(&target, b"original").unwrap();
+        let mut stage = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        stage.write_all(b"new").unwrap();
+        assert!(stage.persist_noclobber(&target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+    }
+
+    #[test]
+    fn openssh_sftp_hardlink_publishes_without_overwriting() {
+        // Use the real OpenSSH subsystem against disposable files, with no network or credentials.
+        let server = [
+            "/usr/lib/openssh/sftp-server",
+            "/usr/libexec/sftp-server",
+            "/usr/libexec/openssh/sftp-server",
+        ]
+        .into_iter()
+        .find(|p| Path::new(p).is_file());
+        let Some(server) = server else {
+            eprintln!("OpenSSH sftp-server not installed");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let stage = dir.path().join("staging");
+        let target = dir.path().join("target");
+        fs::write(&stage, b"new").unwrap();
+        fs::write(&target, b"original").unwrap();
+        let script = format!(
+            "ln {} {}\n",
+            quote(stage.to_str().unwrap()).unwrap(),
+            quote(target.to_str().unwrap()).unwrap()
+        );
+        let run = || {
+            let mut child = Command::new("/usr/bin/sftp")
+                .args(["-D", server, "-b", "-"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(script.as_bytes())
+                .unwrap();
+            child.wait().unwrap().success()
+        };
+        assert!(!run());
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        fs::remove_file(&target).unwrap();
+        assert!(run());
+        fs::remove_file(&stage).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
     }
 
     #[test]

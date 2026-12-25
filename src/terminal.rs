@@ -34,7 +34,7 @@ pub struct Terminal {
     input: SyncSender<Vec<u8>>,
     grid: Arc<Mutex<Term<Replies>>>,
     status: Arc<AtomicI32>,
-    output: Arc<AtomicBool>,
+    marker: Option<tempfile::TempDir>,
 }
 
 impl Drop for Terminal {
@@ -60,6 +60,7 @@ impl Terminal {
         handle: Option<AppHandle<State>>,
         mut auth: crate::agent::Auth,
         sftp: bool,
+        marker: Option<tempfile::TempDir>,
     ) -> Result<Self, ()> {
         let pair = native_pty_system().openpty(size(100, 30)).map_err(|_| ())?;
         let mut reader = pair.master.try_clone_reader().map_err(|_| ())?;
@@ -75,14 +76,13 @@ impl Terminal {
             Replies(input.clone()),
         )));
         let status = Arc::new(AtomicI32::new(-1));
-        let output = Arc::new(AtomicBool::new(false));
         let result = Self {
             master: pair.master,
             killer,
             input,
             grid: grid.clone(),
             status: status.clone(),
-            output: output.clone(),
+            marker,
         };
         thread::spawn(move || {
             for mut msg in rx {
@@ -114,9 +114,6 @@ impl Terminal {
                     Err(_) => break,
                 };
                 parser.advance(&mut *grid.lock().unwrap(), &bytes[..n]);
-                if n > 0 {
-                    output.store(true, Ordering::Release)
-                }
                 if let Some(app) = &handle
                     && !pending.swap(true, Ordering::AcqRel)
                 {
@@ -131,8 +128,17 @@ impl Terminal {
         let code = self.status.load(Ordering::Acquire);
         (code >= 0).then_some(code)
     }
-    pub fn output_seen(&self) -> bool {
-        self.output.load(Ordering::Acquire)
+    pub fn authenticated(&self) -> bool {
+        self.exit().is_none()
+            && self
+                .marker
+                .as_ref()
+                .is_none_or(|dir| dir.path().join("ready").is_file())
+    }
+    pub fn cancel(&mut self) {
+        if self.exit().is_none() {
+            let _ = self.killer.kill();
+        }
     }
     pub fn scroll(&self, n: i32) {
         self.grid.lock().unwrap().scroll_display(Scroll::Delta(n))
@@ -313,5 +319,40 @@ fn ink(value: Ink, default: u32) -> u32 {
         }
         232..256 => (8 + (n as u32 - 232) * 10) * 0x010101,
         _ => default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn pty_output_is_not_authentication_and_exit_clears_readiness() {
+        let marker = tempfile::tempdir().unwrap();
+        let ready = marker.path().join("ready");
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "printf 'Password: '; read input; exec sleep 30"]);
+        let mut term = Terminal::spawn(
+            cmd,
+            None,
+            crate::agent::Auth::default(),
+            false,
+            Some(marker),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(term.exit().is_none());
+        assert!(!term.authenticated());
+        assert!(term.send(b"fixture\n".to_vec()));
+        std::fs::write(&ready, []).unwrap();
+        assert!(term.authenticated());
+        term.cancel();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while term.exit().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(term.exit().is_some());
+        assert!(!term.authenticated());
     }
 }

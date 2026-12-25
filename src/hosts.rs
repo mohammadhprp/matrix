@@ -78,6 +78,9 @@ fn toolbar(s: &State, width: f32) -> El {
                 .on_press(|s: &mut State| s.edit(Editor::Group)),
         )
         .child(action("Terminal", &TERMINAL, compact, false).on_press(State::local))
+        .child(
+            action("Import SSH config", &DOWNLOAD, true, false).on_press(State::import_ssh_aliases),
+        )
         .child(space())
         .child(
             row()
